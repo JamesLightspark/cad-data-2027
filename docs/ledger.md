@@ -7,12 +7,17 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | Tranche | State | Built and tested |
 | --- | --- | --- |
 | 0. Scaffold | Written | No: needs a GHC 9.12 machine |
+| Priority: NAR address loader | Next (decided 30 Nov) | |
 | 1. Pure core | Not started | |
 | 2. Persistence | Not started | |
 | 3. Network sources | Not started | |
 | 4. Footprints (GDAL FFI) | Not started | |
 | 5. Jobs, server, CLI | Not started | |
 | 6. Status client | Not started | |
+
+## 2026-11-30 (decision): Haskell address loader first, then retire Python
+
+James: prioritise the Haskell NAR address loader (parts of tranches 1 and 3), run it on the same 15 units and compare with the prototype output, then delete the Python fetcher from Drive and the Mac. Exit test is in the implementation plan under "Priority". Work moves to a local Claude Code session on James's Mac (`~/Projects/cad-data`), where Stack can download GHC 9.12.4.
 
 ## 2026-11-30 (later): real NAR layout, top-15 addresses extracted
 
