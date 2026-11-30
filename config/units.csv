@@ -1,0 +1,370 @@
+registry_id,unit,prov,wave,csd_codes
+R001,Calgary,AB,Done,4806016
+R002,Toronto,ON,Done,3520005
+R003,York Region,ON,Done,3519028;3519036;3519038;3519044;3519046;3519048;3519049;3519054;3519070;3519076
+R004,Peel Region,ON,Done,3521005;3521010;3521024
+R005,Edmonton,AB,Done,4811061
+R006,Winnipeg,MB,Done,4611040
+R007,Ottawa,ON,Done,3506008
+R008,Hamilton,ON,Done,3525005
+R009,Brampton,ON,Done,3521010
+R010,Halifax,NS,Done,1209034
+R011,London,ON,Done,3539036
+R012,Laval,QC,Done,2465005
+R013,Markham,ON,Done,3519036
+R014,Saskatoon,SK,Done,4711066
+R015,Windsor,ON,Done,3537039
+R016,Kitchener,ON,Done,3530013
+R017,Greater Sudbury,ON,Done,3553005
+R018,Oakville,ON,Done,3524001
+R019,Oshawa,ON,Done,3518013
+R020,Barrie,ON,Done,3543042
+R021,Kingston,ON,Done,3510010
+R022,Ajax,ON,Done,3518005
+R023,Brantford,ON,Done,3529006
+R024,Langley (Township),BC,Done,5915001
+R025,Pickering,ON,Done,3518001
+R026,Maple Ridge,BC,Done,5915075
+R027,Airdrie,AB,Done,4806021
+R028,New Westminster,BC,Done,5915029
+R029,Waterloo Region,ON,1. Finish,3530004;3530010;3530013;3530016;3530020;3530027;3530035
+R030,Montréal,QC,1. Finish,2466023
+R031,Gatineau,QC,1. Finish,2481017
+R032,Vancouver,BC,1. Finish,5915022
+R033,Burlington,ON,1. Finish,3524002
+R034,Kelowna,BC,1. Finish,5935010
+R035,Burnaby,BC,1. Finish,5915025
+R036,Niagara Region,ON,2. LiDAR,3526003;3526011;3526014;3526021;3526028;3526032;3526037;3526043;3526047;3526053;3526057;3526065
+R037,Québec City,QC,2. LiDAR,2423027
+R038,Surrey,BC,2. LiDAR,5915004
+R039,Regina,SK,2. LiDAR,4706027
+R040,Peterborough,ON,2. LiDAR,3515014
+R041,Coquitlam,BC,2. LiDAR,5915034
+R042,Saint John,NB,2. LiDAR,1301006
+R043,Rimouski,QC,2. LiDAR,2410043
+R044,Cornwall,ON,2. LiDAR,3501012
+R045,Norfolk County,ON,2. LiDAR,3528052
+R046,Sunshine Coast RD,BC,2. LiDAR,5929005;5929011;5929018;5929022;5929024;5929026;5929028;5929801;5929803
+R047,Orangeville,ON,2. LiDAR,3522014
+R048,St. Catharines,ON,3. Started,3526053
+R049,Strathcona County,AB,3. Started,4811052
+R050,Repentigny,QC,3. Started,2460013
+R051,Moncton,NB,3. Started,1307022
+R052,Brandon,MB,3. Started,4607062
+R053,Vernon,BC,3. Started,5937014
+R054,Penticton,BC,3. Started,5907041
+R055,Chestermere,AB,3. Started,4806017
+R056,Nova Scotia (PVSC),NS,3. Started,1201001;1201004;1201006;1201008;1201009;1202001;1202004;1202006;1202040;1203001;1203004;1203006;1203009;1204001;1204009;1204010;1204015;1205001;1205002;1205004;1205006;1205008;1205009;1205014;1205016;1206001;1206004;1206006;1206008;1206009;1206011;1206014;1206016;1207001;1207002;1207004;1207011;1207012;1207016;1207021;1207024;1207027;1208003;1208008;1208014;1209019;1209037;1209038;1209800;1210001;1210002;1210003;1210006;1210008;1210012;1211001;1211006;1211009;1211011;1211012;1211014;1212001;1212004;1212006;1212008;1212009;1212011;1212014;1212016;1212019;1212023;1213001;1213004;1213008;1214001;1214002;1214006;1214010;1215001;1215002;1215005;1215006;1215008;1215011;1216001;1216006;1216011;1216014;1217008;1217020;1217030;1218001;1218003;1218006
+R057,Hastings County,ON,3. Started,3512001;3512002;3512004;3512005;3512015;3512020;3512026;3512030;3512036;3512046;3512048;3512051;3512054;3512058;3512061;3512065;3512076
+R058,Lambton County,ON,3. Started,3538003;3538004;3538007;3538015;3538016;3538018;3538019;3538025;3538030;3538031;3538035;3538040;3538043;3538056
+R059,Longueuil,QC,3. Started,2458227
+R060,Grey County,ON,3. Started,3542004;3542005;3542015;3542029;3542037;3542045;3542047;3542053;3542059
+R061,Whitby,ON,3. Started,3518009
+R062,Guelph,ON,3. Started,3523008
+R063,Lethbridge,AB,3. Started,4802012
+R064,Saanich,BC,3. Started,5917021
+R065,Nanaimo,BC,3. Started,5921007
+R066,Red Deer,AB,3. Started,4808011
+R067,Huron County,ON,3. Started,3540005;3540010;3540025;3540028;3540040;3540046;3540050;3540055;3540063
+R068,Kamloops,BC,3. Started,5933042
+R069,Abbotsford,BC,3. Started,5909052
+R070,Prince George,BC,3. Started,5953023
+R071,St. Albert,AB,3. Started,4811062
+R072,Columbia-Shuswap RD,BC,3. Started,5939007;5939011;5939019;5939023;5939032;5939037;5939039;5939043;5939044;5939045;5939801;5939802;5939803;5939804;5939805;5939806;5939807;5939808;5939811
+R073,Dufferin County,ON,3. Started,3522001;3522008;3522010;3522012;3522014;3522016;3522019;3522021
+R074,Haldimand County,ON,3. Started,3528018
+R075,Grande Prairie,AB,3. Started,4819012
+R076,Fredericton,NB,3. Started,1310032
+R077,Parkland County,AB,3. Started,4811034
+R078,Rouyn-Noranda,QC,3. Started,2486042
+R079,West Kelowna,BC,3. Started,5935029
+R080,North Cowichan,BC,3. Started,5919008
+R081,West Parry Sound,ON,3. Started,3549005;3549036;3549031;3549028;3549032;3549003;3549039
+R082,Cochrane,AB,3. Started,4806019
+R083,Strathroy-Caradoc,ON,3. Started,3539015
+R084,Victoria,BC,3. Started,5917034
+R085,Courtenay,BC,3. Started,5926010
+R086,Middlesex Centre,ON,3. Started,3539033
+R087,Thames Centre,ON,3. Started,3539027
+R088,Port Moody,BC,3. Started,5915043
+R089,Squamish,BC,3. Started,5931006
+R090,Yellowknife,NT,3. Started,6106023
+R091,Canmore,AB,3. Started,4815023
+R092,Banff,AB,3. Started,4815035
+R093,North Vancouver (District municipality),BC,4. New,5915046
+R094,North Vancouver (City),BC,4. New,5915051
+R095,Lévis,QC,4. New,2425213
+R096,Chatham-Kent,ON,4. New,3536020
+R097,Saguenay,QC,4. New,2494068
+R098,Thunder Bay,ON,4. New,3558004
+R099,Sherbrooke,QC,4. New,2443027
+R100,Terrebonne,QC,4. New,2464008
+R101,Clarington,ON,4. New,3518017
+R102,Trois-Rivières,QC,4. New,2437067
+R103,Kawartha Lakes,ON,4. New,3516010
+R104,Richmond,BC,4. New,5915015
+R105,Milton,ON,4. New,3524009
+R106,Saint-Jean-sur-Richelieu,QC,4. New,2456083
+R107,Sault Ste. Marie,ON,4. New,3557061
+R108,Delta,BC,4. New,5915011
+R109,St. John's,NL,4. New,1001519
+R110,Chilliwack,BC,4. New,5909020
+R111,Medicine Hat,AB,4. New,4801006
+R112,Drummondville,QC,4. New,2449058
+R113,Halton Hills,ON,4. New,3524015
+R114,Blainville,QC,4. New,2473015
+R115,Innisfil,ON,4. New,3543017
+R116,Brossard,QC,4. New,2458007
+R117,Saint-Jérôme,QC,4. New,2475017
+R118,Mirabel,QC,4. New,2474005
+R119,Lakeshore,ON,4. New,3537064
+R120,Rocky View County,AB,4. New,4806014
+R121,Châteauguay,QC,4. New,2467050
+R122,Shawinigan,QC,4. New,2436033
+R123,Wood Buffalo,AB,4. New,4816037
+R124,Granby,QC,4. New,2447017
+R125,Mascouche,QC,4. New,2464015
+R126,St. Thomas,ON,4. New,3534021
+R127,Timmins,ON,4. New,3556027
+R128,Brant,ON,4. New,3529005
+R129,North Bay,ON,4. New,3548044
+R130,New Tecumseth,ON,4. New,3543007
+R131,Woodstock,ON,4. New,3532042
+R132,Moose Jaw,SK,4. New,4707039
+R133,Victoriaville,QC,4. New,2439062
+R134,Boucherville,QC,4. New,2458033
+R135,Saint-Eustache,QC,4. New,2472005
+R136,Bradford West Gwillimbury,ON,4. New,3543014
+R137,Dollard-Des Ormeaux,QC,4. New,2466142
+R138,West Vancouver,BC,4. New,5915055
+R139,LaSalle,ON,4. New,3537034
+R140,Prince Edward County,ON,4. New,3513020
+R141,Campbell River,BC,4. New,5924034
+R142,Prince Albert,SK,4. New,4715066
+R143,Saint-Hyacinthe,QC,4. New,2454048
+R144,Salaberry-de-Valleyfield,QC,4. New,2470052
+R145,Mission,BC,4. New,5909056
+R146,Spruce Grove,AB,4. New,4811049
+R147,Sorel-Tracy,QC,4. New,2453052
+R148,Wasaga Beach,ON,4. New,3543064
+R149,Vaudreuil-Dorion,QC,4. New,2471083
+R150,Centre Wellington,ON,4. New,3523025
+R151,Saint-Georges,QC,4. New,2429073
+R152,Port Coquitlam,BC,4. New,5915039
+R153,Oro-Medonte,ON,4. New,3543023
+R154,Leduc,AB,4. New,4811016
+R155,Conception Bay South,NL,4. New,1001485
+R156,Okotoks,AB,4. New,4806012
+R157,Orillia,ON,4. New,3543052
+R158,Foothills County,AB,4. New,4806001
+R159,Stratford,ON,4. New,3531011
+R160,Sainte-Julie,QC,4. New,2459010
+R161,Thetford Mines,QC,4. New,2431084
+R162,Val-d'Or,QC,4. New,2489008
+R163,South Frontenac,ON,4. New,3510020
+R164,Amherstburg,ON,4. New,3537028
+R165,Clarence-Rockland,ON,4. New,3502036
+R166,Charlottetown,PE,4. New,1102075
+R167,Saint-Bruno-de-Montarville,QC,4. New,2458037
+R168,Scugog,ON,4. New,3518020
+R169,Tecumseh,ON,4. New,3537048
+R170,Alma,QC,4. New,2493042
+R171,Essex,ON,4. New,3537016
+R172,Huntsville,ON,4. New,3544042
+R173,Saint-Lazare,QC,4. New,2471105
+R174,Saint-Constant,QC,4. New,2467035
+R175,Selwyn,ON,4. New,3515015
+R176,Springwater,ON,4. New,3543009
+R177,Kingsville,ON,4. New,3537013
+R178,Leamington,ON,4. New,3537003
+R179,Chambly,QC,4. New,2457005
+R180,Magog,QC,4. New,2445072
+R181,Langford,BC,4. New,5917044
+R182,Fort Saskatchewan,AB,4. New,4811056
+R183,Pointe-Claire,QC,4. New,2466097
+R184,Saint-Lin--Laurentides,QC,4. New,2463048
+R185,Uxbridge,ON,4. New,3518029
+R186,Grande Prairie County No. 1,AB,4. New,4819006
+R187,Collingwood,ON,4. New,3543031
+R188,Sturgeon County,AB,4. New,4811059
+R189,Essa,ON,4. New,3543021
+R190,Beloeil,QC,4. New,2457040
+R191,Red Deer County,AB,4. New,4808001
+R192,La Prairie,QC,4. New,2467015
+R193,Beaconsfield,QC,4. New,2466107
+R194,North Grenville,ON,4. New,3507065
+R195,Paradise,NL,4. New,1001517
+R196,Kirkland,QC,4. New,2466102
+R197,Port Alberni,BC,4. New,5923008
+R198,Cranbrook,BC,4. New,5901022
+R199,Russell,ON,4. New,3502048
+R200,Quispamsis,NB,4. New,1305057
+R201,Saint-Colomban,QC,4. New,2475005
+R202,Dieppe,NB,4. New,1307045
+R203,Tillsonburg,ON,4. New,3532004
+R204,Beaumont,AB,4. New,4811013
+R205,Whitehorse,YT,4. New,6001009
+R206,Riverview,NB,4. New,1306020
+R207,L'Assomption,QC,4. New,2460028
+R208,Sainte-Sophie,QC,4. New,2475028
+R209,Corner Brook,NL,4. New,1005018
+R210,Bracebridge,ON,4. New,3544018
+R211,Tracadie,NB,4. New,1315002
+R212,Miramichi,NB,4. New,1309050
+R213,Sainte-Marthe-sur-le-Lac,QC,4. New,2472015
+R214,Springfield,MB,4. New,4612047
+R215,Sept-Îles,QC,4. New,2497007
+R216,Boisbriand,QC,4. New,2473005
+R217,Loyalist,ON,4. New,3511005
+R218,Tiny,ON,4. New,3543068
+R219,Port Hope,ON,4. New,3514020
+R220,Varennes,QC,4. New,2459020
+R221,Cobourg,ON,4. New,3514021
+R222,Saint-Augustin-de-Desmaures,QC,4. New,2423072
+R223,Severn,ON,4. New,3543015
+R224,Lloydminster (Part),AB,4. New,4810039
+R225,Trent Hills,ON,4. New,3514045
+R226,Saugeen Shores,ON,4. New,3541045
+R227,Midland,ON,4. New,3543074
+R228,Camrose,AB,4. New,4810011
+R229,Greater Napanee,ON,4. New,3511015
+R230,Brockville,ON,4. New,3507015
+R231,South Glengarry,ON,4. New,3501005
+R232,Central Elgin,ON,4. New,3534020
+R233,Kenora,ON,4. New,3560010
+R234,Gaspé,QC,4. New,2403005
+R235,Clearview,ON,4. New,3543005
+R236,Yorkton,SK,4. New,4709012
+R237,Candiac,QC,4. New,2467020
+R238,Baie-Comeau,QC,4. New,2496020
+R239,Oak Bay,BC,4. New,5917030
+R240,South Stormont,ON,4. New,3501011
+R241,Mont-Saint-Hilaire,QC,4. New,2457035
+R242,Leduc County,AB,4. New,4811012
+R243,Swift Current,SK,4. New,4708004
+R244,Petawawa,ON,4. New,3547076
+R245,West Nipissing / Nipissing Ouest,ON,4. New,3548055
+R246,Les Îles-de-la-Madeleine,QC,4. New,2401023
+R247,Mississippi Mills,ON,4. New,3509030
+R248,Powell River,BC,4. New,5927008
+R249,Edmundston,NB,4. New,1313027
+R250,Saint-Basile-le-Grand,QC,4. New,2457020
+R251,Mount Pearl,NL,4. New,1001542
+R252,Prévost,QC,4. New,2475040
+R253,Mountain View County,AB,4. New,4806028
+R254,Val-des-Monts,QC,4. New,2482015
+R255,Brighton,ON,4. New,3514004
+R256,Lavaltrie,QC,4. New,2452007
+R257,Fort St. John,BC,4. New,5955034
+R258,L'Ancienne-Lorette,QC,4. New,2423057
+R259,Hanover,MB,4. New,4602041
+R260,Rideau Lakes,ON,4. New,3507040
+R261,Gravenhurst,ON,4. New,3544002
+R262,Bonnyville No. 87,AB,4. New,4812004
+R263,Rawdon,QC,4. New,2462037
+R264,Saint-Hippolyte,QC,4. New,2475045
+R265,Deux-Montagnes,QC,4. New,2472010
+R266,The Nation / La Nation,ON,4. New,3502025
+R267,Comox,BC,4. New,5926005
+R268,Rosemère,QC,4. New,2473020
+R269,Sylvan Lake,AB,4. New,4808012
+R270,North Perth,ON,4. New,3531040
+R271,Tay,ON,4. New,3543071
+R272,Saltspring Island,BC,4. New,5917027
+R273,Stony Plain,AB,4. New,4811048
+R274,Brock,ON,4. New,3518039
+R275,Kincardine,ON,4. New,3541024
+R276,Bécancour,QC,4. New,2438010
+R277,Mont-Laurier,QC,4. New,2479088
+R278,Lake Country,BC,4. New,5935016
+R279,Sainte-Adèle,QC,4. New,2477022
+R280,Parksville,BC,4. New,5921018
+R281,Rivière-du-Loup,QC,4. New,2412072
+R282,Wetaskiwin County No. 10,AB,4. New,4811001
+R283,Ramara,ON,4. New,3543019
+R284,Cold Lake,AB,4. New,4812002
+R285,Saint-Raymond,QC,4. New,2434128
+R286,Dorval,QC,4. New,2466087
+R287,Portage la Prairie,MB,4. New,4609029
+R288,North Saanich,BC,4. New,5917005
+R289,Grand Falls-Windsor,NL,4. New,1006017
+R290,St. Clements,MB,4. New,4613056
+R291,Matane,QC,4. New,2408053
+R292,North Battleford,SK,4. New,4716029
+R293,Pincourt,QC,4. New,2471070
+R294,Ingersoll,ON,4. New,3532018
+R295,Mercier,QC,4. New,2467045
+R296,Central Saanich,BC,4. New,5917015
+R297,Sooke,BC,4. New,5917052
+R298,Sainte-Catherine,QC,4. New,2467030
+R299,Dolbeau-Mistassini,QC,4. New,2492022
+R300,Pembroke,ON,4. New,3547064
+R301,Leeds and the Thousand Islands,ON,4. New,3507021
+R302,Steinbach,MB,4. New,4602044
+R303,Sainte-Anne-des-Plaines,QC,4. New,2473035
+R304,Clearwater County,AB,4. New,4809002
+R305,South Bruce Peninsula,ON,4. New,3541055
+R306,Lac Ste. Anne County,AB,4. New,4813001
+R307,Rothesay,NB,4. New,1305045
+R308,Colwood,BC,4. New,5917041
+R309,Summerland,BC,4. New,5907035
+R310,Sainte-Thérèse,QC,4. New,2473010
+R311,Summerside,PE,4. New,1103025
+R312,Muskoka Lakes,ON,4. New,3544053
+R313,Saint-Sauveur,QC,4. New,2477043
+R314,Gander,NL,4. New,1006009
+R315,Bathurst,NB,4. New,1315011
+R316,Dawson Creek,BC,4. New,5955014
+R317,La Tuque,QC,4. New,2490012
+R318,Lacombe,AB,4. New,4808031
+R319,Strathmore,AB,4. New,4805018
+R320,Lachute,QC,4. New,2476020
+R321,Joliette,QC,4. New,2461025
+R322,Sainte-Marie,QC,4. New,2426030
+R323,Beauharnois,QC,4. New,2470022
+R324,Winkler,MB,4. New,4603050
+R325,Saint-Charles-Borromée,QC,4. New,2461035
+R326,Saint-Félicien,QC,4. New,2491042
+R327,Pitt Meadows,BC,4. New,5915070
+R328,"Kenora, Unorganized",ON,4. New,3560090
+R329,Weyburn,SK,4. New,4702047
+R330,Southern Gulf Islands,BC,4. New,5917029
+R331,Saint-Lambert,QC,4. New,2458012
+R332,Wetaskiwin,AB,4. New,4811002
+R333,Estevan,SK,4. New,4701024
+R334,Dysart et al,ON,4. New,3546024
+R335,Minden Hills,ON,4. New,3546015
+R336,Amos,QC,4. New,2488055
+R337,Terrace,BC,4. New,5949011
+R338,High River,AB,4. New,4806006
+R339,Trent Lakes,ON,4. New,3515044
+R340,Prince Rupert,BC,4. New,5947012
+R341,Montmagny,QC,4. New,2418050
+R342,Saint-Amable,QC,4. New,2459015
+R343,Cowansville,QC,4. New,2446080
+R344,Brooks,AB,4. New,4802034
+R345,Carleton Place,ON,4. New,3509028
+R346,Mont-Tremblant,QC,4. New,2478102
+R347,Bromont,QC,4. New,2446078
+R348,Sainte-Agathe-des-Monts,QC,4. New,2478032
+R349,Langley (City),BC,4. New,5915002
+R350,Elliot Lake,ON,4. New,3557041
+R351,"Thunder Bay, Unorganized",ON,4. New,3558090
+R352,White Rock,BC,4. New,5915007
+R353,Lloydminster (Part),SK,4. New,4717029
+R354,"Algoma, Unorganized, North Part",ON,4. New,3557095
+R355,Mont-Royal,QC,4. New,2466072
+R356,Nelson,BC,4. New,5903015
+R357,Thompson,MB,4. New,4622026
+R358,Williams Lake,BC,4. New,5941009
+R359,L'Île-Perrot,QC,4. New,2471060
+R360,Sidney,BC,4. New,5917010
+R361,Northern Bruce Peninsula,ON,4. New,3541069
+R362,Côte-Saint-Luc,QC,4. New,2466058
+R363,Esquimalt,BC,4. New,5917040
+R364,Hawkesbury,ON,4. New,3502008
+R365,View Royal,BC,4. New,5917047
+R366,Whistler,BC,4. New,5931020
+R367,Georgian Bay,ON,4. New,3544065
+R368,Westmount,QC,4. New,2466032
+R369,Metro Vancouver A,BC,4. New,5915020

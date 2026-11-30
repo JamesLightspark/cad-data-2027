@@ -1,0 +1,5 @@
+# No Stackage LTS ships GHC 9.12 yet (lts-24 is GHC 9.10), so we pin the
+# latest nightly, per the Haskell bootstrap conventions. GHC 9.12.4.
+snapshot: nightly-2026-11-30
+packages:
+- .

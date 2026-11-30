@@ -1,0 +1,70 @@
+# Implementation plan: cad-data
+
+Follows [proposal.md](proposal.md). Progress, deferrals and notes are kept 1:1 in [ledger.md](ledger.md).
+
+Tranches are ordered so each one builds on compiled, tested work from the last. Run the full test suite at the end of each tranche, not after every change.
+
+## Tranche 0: scaffold (this commit)
+
+- `stack.yaml` pinned to `nightly-2026-11-30` (GHC 9.12.4); `package.yaml` with GHC2024, modern record extensions and `-Werror`.
+- Conventions: `AGENTS.md` and `docs/conventions/haskell-bootstrap.md`.
+- First pure module, `CadData.Geo.Lambert` (EPSG:3347 both ways), with hspec and Hedgehog tests.
+- `config/units.csv`: the 369 registry units with CSD codes.
+- `scripts/goghci.sh`, `scripts/gotest.sh`.
+
+Exit: `stack build --test --no-run-tests && stack test` passes.
+
+## Tranche 1: pure core
+
+- `CadData.Registry.Types`, `CadData.Registry.Parse`: units, CSD codes and waves (no client flags: the repository is public) from `config/units.csv` (megaparsec, with line and column errors).
+- `CadData.Source.Nar.Types`, `CadData.Source.Nar.Row`: NAR address and location rows, header-driven so column order changes do not break parsing; `BG_X`/`BG_Y` to latitude/longitude via `CadData.Geo.Lambert`, with `BG_LATITUDE`/`BG_LONGITUDE` used when present.
+- `CadData.Geo.BBox`: per-unit bounding boxes, padded.
+- Hedgehog properties: CSD-to-unit assignment is a function (each CSD maps to one unit, the most advanced wave first); bbox contains every input point.
+
+New dependencies: `bytestring`, `containers`, `megaparsec`, `text`, `vector`.
+
+## Tranche 2: persistence
+
+- Owned Persistent models in `config/models/cad.persistentmodels`: `Unit`, `UnitCsd`, `Source`, `Run`, `UnitOutput`, `Job`.
+- `CadData.Db.Migrate` (owned schema only) and `CadData.Db.Conditioning` (versioned SQL functions, for example `cad_unit_bbox_v1`), run at startup.
+- `cad-cli registry import config/units.csv` and `cad-cli registry list`.
+
+New dependencies: `persistent`, `persistent-postgresql`, `esqueleto`, `monad-logger`, `resourcet`, `yaml`.
+
+## Tranche 3: network sources
+
+- `CadData.Http`: one `http-conduit` manager, retries with backoff, resumable downloads into a content-addressed cache (`data/cache/<sha256>`).
+- `CadData.Source.Nar.Ingest`: newest-first release discovery, streaming zip read (`zip` conduit API), per-unit address files plus stats in `UnitOutput`.
+- `CadData.Source.Lidar`: STAC search per unit bbox, item index stored per unit, optional COG download; coverage flag per unit.
+- `CadData.Source.EnerGuide`: yearly FSA CSVs, per-FSA counts joined to units through their FSAs.
+
+New dependencies: `aeson`, `async`, `conduit`, `conduit-extra`, `http-conduit`, `http-types`, `stm`, `zip`.
+
+## Tranche 4: footprints via GDAL FFI
+
+- `cbits/` plus `CadData.Gdal.FFI` (open dataset, iterate a layer with an attribute filter, copy features) and a safe `CadData.Gdal` wrapper using `bracket`, returning `Either`.
+- `CadData.Source.Odb`: ODB v3 province GeoPackages, filtered by `csduid` into PostGIS `cad.footprint` (owned table, geometry reprojected to EPSG:4326).
+- `CadData.Source.Microsoft`: fallback for units with no ODB municipal source (Winnipeg, Saskatoon, Langley Township, Brandon, Vernon, most of the Sunshine Coast), clipped by unit bbox.
+- Québec units: Référentiel québécois sur les bâtiments preferred when newer than ODB.
+
+Native requirement: `libgdal` and `pkg-config`, as in `lightspark-platform`.
+
+## Tranche 5: jobs, server and CLI parity
+
+- `CadData.Jobs`: durable queue in `cad.job`, worker pool (`async`) with STM progress; cancellation-safe.
+- `CadData.Globals`: one TVar record for settings and worker handles, with a small accessor API.
+- Yesod: `GET /api/units`, `GET /api/units/#UnitId`, `POST /api/jobs`, `GET /api/jobs/#JobId`, `GET /api/manifest.csv`; configuration via `config/settings.yml`.
+- `cad-cli` covers every endpoint's operation. The Python prototype is retired.
+
+New dependencies: `yesod`, `yesod-core`, `warp`, `optparse-applicative`.
+
+## Tranche 6: status client
+
+- `web/` Vite and TypeScript client showing units by wave with per-source status, served by Yesod from its build manifest.
+
+## Open questions
+
+1. Where does the PostgreSQL/PostGIS instance run (Lightspark compute, a new managed instance, or a developer machine for the first waves)?
+2. Should this repository be private? It is public today; the plan keeps data and credentials out of it either way.
+3. Who confirms the NAR `BU_USE` residential codes and the Toronto offset handling (Luke or Lindsay)?
+4. Should waves 3 and 4 include semi-detached and row homes (HomeDat is single-family only today)?

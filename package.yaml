@@ -1,0 +1,49 @@
+name: cad-data
+version: 0.1.0.0
+synopsis: Canada-wide address, footprint, LiDAR and EnerGuide data gathering for HomeIQ
+license: AllRightsReserved
+build-type: Simple
+extra-source-files:
+- README.md
+- config/units.csv
+
+language: GHC2024
+
+default-extensions:
+- DuplicateRecordFields
+- NamedFieldPuns
+- NoFieldSelectors
+- OverloadedRecordDot
+- OverloadedStrings
+- RecordWildCards
+
+ghc-options:
+- -Wall
+- -Wcompat
+- -Werror
+- -Widentities
+- -Wincomplete-record-updates
+- -Wincomplete-uni-patterns
+- -Wmissing-export-lists
+- -Wpartial-fields
+- -Wredundant-constraints
+
+dependencies:
+- base >= 4.21 && < 5
+
+# Dependencies are added tranche by tranche (see docs/implementation-plan.md)
+# so each build only compiles what the current tranche uses.
+library:
+  source-dirs: src
+
+tests:
+  cad-data-test:
+    main: Spec.hs
+    source-dirs: test
+    build-tools:
+    - hspec-discover
+    dependencies:
+    - cad-data
+    - hedgehog
+    - hspec
+    - hspec-hedgehog

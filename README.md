@@ -1,0 +1,30 @@
+# cad-data
+
+Canada-wide address, building footprint, LiDAR and EnerGuide data gathering for HomeIQ, written in Haskell (GHC 9.12, Stack, Yesod, Persistent on PostgreSQL).
+
+Status: tranche 0 (scaffold). See [docs/ledger.md](docs/ledger.md).
+
+- [Proposal](docs/proposal.md): what this builds and why
+- [Implementation plan](docs/implementation-plan.md): tranches in build order
+- [Ledger](docs/ledger.md): progress, deferrals and unverified work
+- [Conventions](AGENTS.md)
+
+## Build
+
+Requires [Stack](https://docs.haskellstack.org/). GHC 9.12.4 is installed by Stack from the pinned snapshot.
+
+```sh
+scripts/gotest.sh     # build and run the test suite
+scripts/goghci.sh     # GHCi on the library and tests
+```
+
+## Data sources
+
+| Input | Source |
+| --- | --- |
+| Addresses | [StatCan National Address Register](https://www150.statcan.gc.ca/n1/pub/46-26-0002/462600022022001-eng.htm), June 2026 release |
+| Footprints | [StatCan Open Database of Buildings v3.0](https://www150.statcan.gc.ca/n1/pub/34-26-0001/342600012018001-eng.htm); [Microsoft Canadian Building Footprints](https://github.com/microsoft/CanadianBuildingFootprints) as fallback |
+| LiDAR | [NRCan HRDEM](https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995) via the datacube STAC API |
+| Audits | [NRCan EnerGuide Rating System open data](https://open.canada.ca/data/en/dataset/0a7619fd-2ffe-44b5-9027-3dfcec0866fd) |
+
+`config/units.csv` lists the 369 registry units (municipalities and regions) with their StatCan CSD codes. The master registry is the HomeIQ City Registry Google Sheet.
