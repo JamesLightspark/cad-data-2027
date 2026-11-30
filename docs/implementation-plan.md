@@ -17,7 +17,7 @@ Exit: `stack build --test --no-run-tests && stack test` passes.
 ## Tranche 1: pure core
 
 - `CadData.Registry.Types`, `CadData.Registry.Parse`: units, CSD codes and waves (no client flags: the repository is public) from `config/units.csv` (megaparsec, with line and column errors).
-- `CadData.Source.Nar.Types`, `CadData.Source.Nar.Row`: NAR address and location rows, header-driven so column order changes do not break parsing; `BG_X`/`BG_Y` to latitude/longitude via `CadData.Geo.Lambert`, with `BG_LATITUDE`/`BG_LONGITUDE` used when present.
+- `CadData.Source.Nar.Types`, `CadData.Source.Nar.Row`: NAR location rows (`LOC_GUID`, `CSD_CODE`, latitude/longitude) and address rows (no `CSD_CODE`; joined to locations on `LOC_GUID`), header-driven so column order changes do not break parsing. Coordinates from the location; `BG_X`/`BG_Y` via `CadData.Geo.Lambert` only as fallback. See the ledger for the observed layout.
 - `CadData.Geo.BBox`: per-unit bounding boxes, padded.
 - Hedgehog properties: CSD-to-unit assignment is a function (each CSD maps to one unit, the most advanced wave first); bbox contains every input point.
 

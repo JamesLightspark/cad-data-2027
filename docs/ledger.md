@@ -14,6 +14,19 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | 5. Jobs, server, CLI | Not started | |
 | 6. Status client | Not started | |
 
+## 2026-11-30 (later): real NAR layout, top-15 addresses extracted
+
+Findings from the June 2026 NAR zip (on James's Mac, `~/Projects/cad-data-2027/cad2027/raw/NAR_202606.zip`, 1.67 GB):
+- `Locations/Location_<prov>[_part_n].csv`: `LOC_GUID, CSD_CODE, FED_*, ER_*, BG_LATITUDE, BG_LONGITUDE, BF_REPPOINT_LATITUDE, BF_REPPOINT_LONGITUDE`.
+- `Addresses/Address_<prov>[_part_n].csv`: `LOC_GUID, ADDR_GUID, APT_NO_LABEL, CIVIC_NO, ..., PROV_CODE, CSD_ENG_NAME, ..., MAIL_POSTAL_CODE, BG_DLS_*, BG_X, BG_Y, BF_REPPOINT_X, BF_REPPOINT_Y, BU_N_CIVIC_ADD, BU_USE`. **No `CSD_CODE`.**
+- So tranche 1 must join addresses to locations on `LOC_GUID` to assign a unit; `BG_X`/`BG_Y` (EPSG:3347) is only the fallback when the location has no latitude/longitude. Files are split per province code, so ingestion can run per province.
+- Some files are not valid UTF-8 (decode with replacement or as Latin-1 per field).
+- 0.1% to 10% of a city's addresses have no building coordinates anywhere (Edmonton 47,391 of 467,472). `BF_REPPOINT_*` is a candidate fallback; not yet checked.
+
+Extracted with the Python prototype (interim, outside this repository) for the 15 largest client cities: 6,908,527 addresses, 3.92M buildings. Per-unit CSVs and `nar_stats.json` are in `~/Projects/cad-data-2027/cad2027/` on James's Mac (1.3 GB, not in git).
+
+Build environment: the Linux shell attached to James's Mac also blocks downloads.haskell.org, Hackage and Stackage (GitHub reachable). Tranche 0 is still unbuilt; run `scripts/gotest.sh` from macOS Terminal.
+
 ## 2026-11-30: tranche 0 scaffold
 
 Done:
