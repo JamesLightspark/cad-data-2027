@@ -10,10 +10,24 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | Priority: NAR address loader | Built; real-data exit test pending | GHC 9.4 build, 37 tests, synthetic Ontario-scale parity with the prototype |
 | 1. Pure core | Mostly done (registry, NAR rows, bbox) | As above |
 | 2. Persistence | Done | GHC 9.4 build; integration tests against PostgreSQL 16 |
-| 3. Network sources | Not started | |
+| 3. Network sources | Done except EnerGuide | GHC 9.4 build; mock-server tests; real hosts blocked from the sandbox |
 | 4. Footprints (GDAL FFI) | Not started | |
 | 5. Jobs, server, CLI | Not started | |
 | 6. Status client | Not started | |
+
+## 2026-12-03 (later): tranche 3, network sources
+
+Done:
+- `CadData.Http`: one TLS manager (proxy from the environment), retries with exponential backoff on 408/429/5xx and transport errors only, `getJson`/`postJson`/`headStatus`, and `download` into a content-addressed cache (`blobs/<sha256>`, `urls/<sha256 of url>`, resumable `partial/*.part` via `Range`; a server that ignores the range restarts the file). Errors carry the cause only.
+- `CadData.Source.Nar.Release`: release discovery from the current month back 24 months by HEAD, newest first; the download is linked as `<out>/raw/NAR_<YYYYMM>.zip`, the name the loader takes the release from. `cad-cli nar` downloads when `--zip` is not given (`--cache`, default `data/cache`).
+- `CadData.Source.Lidar` and `cad-cli lidar`: STAC search on `hrdem-lidar` per unit, using the bounding boxes in `nar_stats.json`. Follows `next` links (POST with the link's body, or GET when the link says so; at most 200 pages). Writes `lidar_tiles.csv` (prototype columns) and merges `lidar_stats.json`. Units with 0 tiles are logged for satellite blocks. With a database, the run is recorded as `unit_output` rows of kind `lidar_index` (source `hrdem`, release = run date) through the new `CadData.Db.Outputs`.
+- Tests: in-process Warp mock server (`test/CadData/MockServer.hs`): cache hit without a request, Range resume, retry on 503, no retry on 404, release discovery and link, STAC paging (POST then GET), index and stats files. 49 tests pass.
+
+Deferred:
+- `CadData.Source.EnerGuide`: the yearly per-FSA CSV URLs have not been confirmed, and the newer data (October 2021 to present) is still Lindsay's open NRCan request. Build it once the files or URLs are in hand.
+- LiDAR COG download (`--download` in the prototype): deferred until a unit needs the rasters; `download` already handles large files.
+
+Not verified: real StatCan and NRCan hosts (blocked by this sandbox's proxy; both commands fail cleanly after retries). First real run: `cad-cli nar` (no `--zip`), then `cad-cli lidar`, on the Mac.
 
 ## 2026-12-03 (later): tranche 2, persistence
 

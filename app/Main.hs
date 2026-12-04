@@ -4,11 +4,15 @@ module Main (main) where
 import CadData.Db (DbError (..), runDb, setupDb, withDb)
 import CadData.Db.Conditioning (NarLatest (..), latestNar)
 import CadData.Db.Nar (recordNarRun)
+import CadData.Db.Outputs (OutputRow (..), recordOutputs)
+import CadData.Http (newHttp)
 import CadData.Db.Registry (ImportSummary (..), importUnits, listUnits)
-import CadData.Registry.Parse (readRegistryFile, selectUnits)
+import CadData.Registry.Parse (readRegistryFile, selectUnits, unitDirName)
 import CadData.Registry.Types (RegistryId (..), Unit (..))
+import CadData.Source.Lidar (readNarBoxes, searchTiles, stacSearchUrl, writeLidarIndex)
 import CadData.Source.Nar.Compare (compareOutputs, renderReport)
 import CadData.Source.Nar.Ingest (NarConfig (..), runNar)
+import CadData.Source.Nar.Release (FetchedRelease (..), candidateReleases, fetchLatestNar, narBaseUrl)
 import CadData.Source.Nar.Types (NarSummary (..))
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
@@ -18,6 +22,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Text.IO qualified as TIO
+import Data.Time (utctDay)
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
 import Database.Persist.Sql (ConnectionPool)
@@ -48,10 +53,11 @@ import System.IO (hFlush, hSetEncoding, stderr, stdout, utf8)
 data Global = Global
     { database :: Maybe String
     , registry :: FilePath
+    , cache :: FilePath
     }
 
 data NarOpts = NarOpts
-    { zipFile :: FilePath
+    { zipFile :: Maybe FilePath
     , out :: FilePath
     , unitIds :: Maybe Text
     , provs :: Maybe Text
@@ -65,8 +71,15 @@ data CompareOpts = CompareOpts
     , report :: Maybe FilePath
     }
 
+data LidarOpts = LidarOpts
+    { lidarOut :: FilePath
+    , lidarUnits :: Maybe Text
+    , stac :: Text
+    }
+
 data Command
     = Nar NarOpts
+    | Lidar LidarOpts
     | NarCompare CompareOpts
     | DbSetup
     | RegistryImport
@@ -81,6 +94,7 @@ main = do
     let g' = g{database = maybe envDb Just g.database}
     case cmd of
         Nar o -> runNarCommand g' o
+        Lidar o -> runLidarCommand g' o
         NarCompare o -> runCompareCommand g' o
         DbSetup -> withPool g' $ \pool -> setupDb pool >>= \applied -> logMsg ("database ready; " <> tshow (length applied) <> " migration statements applied")
         RegistryImport -> registryImport g'
@@ -91,11 +105,13 @@ globalOpts =
     Global
         <$> optional (strOption (long "database" <> metavar "CONNINFO" <> help "PostgreSQL connection string (default: $CAD_DATABASE_URL)"))
         <*> strOption (long "registry" <> metavar "CSV" <> value "config/units.csv" <> help "Registry units (default config/units.csv)")
+        <*> strOption (long "cache" <> metavar "DIR" <> value "data/cache" <> help "Download cache (default data/cache)")
 
 commands :: Parser Command
 commands =
     hsubparser
-        ( command "nar" (info (Nar <$> narOpts) (progDesc "Addresses per registry unit from a local NAR release zip; recorded in the database when one is given"))
+        ( command "nar" (info (Nar <$> narOpts) (progDesc "Addresses per registry unit from the NAR (newest release downloaded unless --zip); recorded in the database when one is given"))
+            <> command "lidar" (info (Lidar <$> lidarOpts) (progDesc "HRDEM LiDAR tile index per unit from the STAC API, using the NAR bounding boxes in --out"))
             <> command "nar-compare" (info (NarCompare <$> compareOpts) (progDesc "Exit test: compare two NAR output folders unit by unit"))
             <> command "db" (info (hsubparser (command "setup" (info (pure DbSetup) (progDesc "Create schema cad, migrate owned tables, create SQL functions")))) (progDesc "Database"))
             <> command
@@ -113,10 +129,17 @@ commands =
 narOpts :: Parser NarOpts
 narOpts =
     NarOpts
-        <$> strOption (long "zip" <> metavar "PATH" <> help "NAR release zip, for example raw/NAR_202606.zip")
+        <$> optional (strOption (long "zip" <> metavar "PATH" <> help "Local NAR release zip; default: download the newest release into <out>/raw"))
         <*> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder (default ./cad2027)")
         <*> optional (strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs (default: all)"))
         <*> optional (strOption (long "prov" <> metavar "ON,QC" <> help "Provinces (default: those of the selected units)"))
+
+lidarOpts :: Parser LidarOpts
+lidarOpts =
+    LidarOpts
+        <$> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder with nar_stats.json (default ./cad2027)")
+        <*> optional (strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs (default: every unit with a NAR bounding box)"))
+        <*> strOption (long "stac" <> metavar "URL" <> value stacSearchUrl <> help "STAC search endpoint")
 
 compareOpts :: Parser CompareOpts
 compareOpts =
@@ -143,7 +166,16 @@ runNarCommand :: Global -> NarOpts -> IO ()
 runNarCommand g o = do
     units <- loadUnits g o.unitIds
     started <- getCurrentTime
-    r <- runNar NarConfig{zipPath = o.zipFile, outDir = o.out, units, provinces = splitIds <$> o.provs, logLine = logMsg}
+    zipPath <- case o.zipFile of
+        Just z -> pure z
+        Nothing -> do
+            http <- newHttp g.cache
+            logMsg "looking for the newest NAR release"
+            fetched <- fetchLatestNar http narBaseUrl (candidateReleases (utctDay started) 24) o.out
+            case fetched of
+                Left e -> die' ("NAR download: " <> tshow e)
+                Right f -> logMsg ("NAR " <> f.release <> " at " <> T.pack f.zipLink) >> pure f.zipLink
+    r <- runNar NarConfig{zipPath, outDir = o.out, units, provinces = splitIds <$> o.provs, logLine = logMsg}
     case r of
         Left err -> die' ("nar: " <> tshow err)
         Right s -> do
@@ -161,6 +193,37 @@ runNarCommand g o = do
                     case rec of
                         Left missing -> die' ("not recorded: run `cad-cli registry import` first; missing " <> T.intercalate "," missing)
                         Right _ -> logMsg "run recorded in the database"
+
+runLidarCommand :: Global -> LidarOpts -> IO ()
+runLidarCommand g o = do
+    boxesE <- readNarBoxes o.lidarOut
+    boxes <- either (\e -> die' ("lidar: " <> e)) pure boxesE
+    allUnits <- loadUnits g o.lidarUnits
+    let units = [(u, b) | u <- allUnits, Just b <- [Map.lookup u.registryId.text boxes]]
+    started <- getCurrentTime
+    http <- newHttp g.cache
+    results <- mapM
+        ( \(u, b) -> do
+            r <- searchTiles http o.stac b
+            case r of
+                Left e -> logMsg ("lidar " <> u.registryId.text <> " " <> u.name <> ": " <> tshow e) >> pure Nothing
+                Right tiles -> do
+                    writeLidarIndex o.lidarOut u tiles
+                    logMsg ("lidar " <> u.registryId.text <> " " <> u.name <> ": " <> tshow (length tiles) <> " tiles" <> (if null tiles then " (no coverage: satellite blocks)" else ""))
+                    pure (Just (u, length tiles))
+        )
+        units
+    let done = [x | Just x <- results]
+    logMsg ("lidar: " <> tshow (length done) <> " of " <> tshow (length units) <> " units indexed")
+    case g.database of
+        Nothing -> pure ()
+        Just _ -> withPool g $ \pool -> do
+            finished <- getCurrentTime
+            _ <- setupDb pool
+            let rows = [OutputRow{unit = u, kind = "lidar_index", path = T.pack (o.lidarOut </> "units" </> unitDirName u </> "lidar_tiles.csv"), items = n} | (u, n) <- done]
+            rec <- runDb pool (recordOutputs started finished "lidar" "hrdem" (T.pack (show (utctDay finished))) rows)
+            either (\m -> die' ("not recorded; run `cad-cli registry import` first; missing " <> T.intercalate "," m)) (const (logMsg "run recorded in the database")) rec
+    if length done == length units then pure () else exitFailure
 
 runCompareCommand :: Global -> CompareOpts -> IO ()
 runCompareCommand g o = do

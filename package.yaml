@@ -38,11 +38,16 @@ library:
   source-dirs: src
   dependencies:
   - aeson
+  - base16-bytestring
   - binary
   - bytestring
   - containers
+  - cryptohash-sha256
   - directory
   - filepath
+  - http-client
+  - http-client-tls
+  - http-types
   - megaparsec
   - monad-logger
   - persistent
@@ -76,9 +81,15 @@ tests:
     - hspec-discover
     dependencies:
     - aeson
+    - base16-bytestring
     - binary
     - bytestring
     - cad-data
+    - case-insensitive
+    - cryptohash-sha256
+    - http-client
+    - http-client-tls
+    - http-types
     - containers
     - directory
     - filepath
@@ -89,4 +100,6 @@ tests:
     - temporary
     - text
     - time
+    - wai
+    - warp
     - zlib
