@@ -6,6 +6,7 @@ import CadData.Db.Conditioning (NarLatest (..), latestNar)
 import CadData.Db.Nar (recordNarRun)
 import CadData.Db.Outputs (OutputRow (..), recordOutputs)
 import CadData.Http (CachedFile (..), Http, download, newHttp)
+import CadData.Manifest (writeManifest)
 import CadData.Db.Registry (ImportSummary (..), importUnits, listUnits)
 import CadData.Registry.Parse (readRegistryFile, selectUnits, unitDirName)
 import CadData.Registry.Types (RegistryId (..), Unit (..))
@@ -88,6 +89,7 @@ data FootprintOpts = FootprintOpts
 data Command
     = Nar NarOpts
     | Footprints FootprintOpts
+    | Manifest FilePath
     | Lidar LidarOpts
     | NarCompare CompareOpts
     | DbSetup
@@ -105,6 +107,7 @@ main = do
         Nar o -> runNarCommand g' o
         Lidar o -> runLidarCommand g' o
         Footprints o -> runFootprintsCommand g' o
+        Manifest o -> loadUnits g' Nothing >>= writeManifest o >>= \p -> logMsg ("wrote " <> T.pack p)
         NarCompare o -> runCompareCommand g' o
         DbSetup -> withPool g' $ \pool -> setupDb pool >>= \applied -> logMsg ("database ready; " <> tshow (length applied) <> " migration statements applied")
         RegistryImport -> registryImport g'
@@ -121,7 +124,8 @@ commands :: Parser Command
 commands =
     hsubparser
         ( command "nar" (info (Nar <$> narOpts) (progDesc "Addresses per registry unit from the NAR (newest release downloaded unless --zip); recorded in the database when one is given"))
- <> command "footprints" (info (Footprints <$> footprintOpts) (progDesc "Microsoft building footprints per unit (fallback source), clipped to the NAR bounding boxes in --out"))
+            <> command "manifest" (info (Manifest <$> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder (default ./cad2027)")) (progDesc "manifest.csv: per-unit counts from every step, for the registry sheet"))
+            <> command "footprints" (info (Footprints <$> footprintOpts) (progDesc "Microsoft building footprints per unit (fallback source), clipped to the NAR bounding boxes in --out"))
             <> command "lidar" (info (Lidar <$> lidarOpts) (progDesc "HRDEM LiDAR tile index per unit from the STAC API, using the NAR bounding boxes in --out"))
             <> command "nar-compare" (info (NarCompare <$> compareOpts) (progDesc "Exit test: compare two NAR output folders unit by unit"))
             <> command "db" (info (hsubparser (command "setup" (info (pure DbSetup) (progDesc "Create schema cad, migrate owned tables, create SQL functions")))) (progDesc "Database"))

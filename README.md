@@ -33,6 +33,9 @@ stack exec -- cad-cli footprints --out data/cad2027 --units R001,R002
 # HRDEM LiDAR tile index per unit (uses the NAR bounding boxes)
 stack exec -- cad-cli lidar --out data/cad2027 --units R001,R002
 
+# manifest.csv for the registry sheet (counts from every step)
+stack exec -- cad-cli manifest --out data/cad2027
+
 # Database (PostgreSQL; schema "cad"): registry and run history
 export CAD_DATABASE_URL="host=localhost dbname=cad user=cad"
 stack exec -- cad-cli db setup

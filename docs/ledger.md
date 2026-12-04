@@ -15,6 +15,13 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | 5. Jobs, server, CLI | Not started | |
 | 6. Status client | Not started | |
 
+## 2026-12-03 (later): manifest; synthetic NAR parity rerun
+
+Done:
+- `CadData.Manifest` and `cad-cli manifest --out DIR`: `manifest.csv` with the prototype's columns for every registry unit (counts from `nar_stats.json`, `footprint_stats.json`, `lidar_stats.json`; "Ready for P2" when all three are nonzero). Byte-identical to the prototype's manifest for all 369 rows on the synthetic outputs.
+- With this, every step of `cad_fetch.py` (nar, footprints, lidar index, manifest) has a Haskell equivalent. LiDAR COG download is the only prototype option not ported.
+- Rerun of NAR parity: the first synthetic address files were one column short, so `BU_USE` was empty in both implementations (they agreed, but residential counts and the BG_X/BG_Y fallback went untested). With the generator fixed: byte-identical outputs again, residential 233,334 of 466,668 for Toronto, about 4,800 addresses per unit placed through the Lambert fallback, `no_coords` 0, `nar-compare` PASS for all five units.
+
 ## 2026-12-03 (later): Microsoft footprints (tranche 4, first part)
 
 Done:
