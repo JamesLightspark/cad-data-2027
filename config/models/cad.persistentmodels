@@ -61,7 +61,7 @@ NarUnitStats sql=nar_unit_stats
     UniqueNarOutput output
     deriving Show Eq
 
--- Durable job queue (tranche 5).
+-- Durable job queue: status queued -> running -> done | failed. Payload is a StepRequest as JSON.
 Job sql=job
     kind Text
     payload Text
@@ -70,5 +70,6 @@ Job sql=job
     createdAt UTCTime
     startedAt UTCTime Maybe
     finishedAt UTCTime Maybe
+    result Text Maybe
     lastError Text Maybe
     deriving Show Eq

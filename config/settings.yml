@@ -1,0 +1,5 @@
+# cad-cli serve settings. Every key is optional; command-line flags win.
+# The database comes from --database or $CAD_DATABASE_URL, never from this file.
+port: 3000
+workers: 2
+out: data/cad2027

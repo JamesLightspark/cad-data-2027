@@ -47,6 +47,7 @@ library:
   - gdal
   dependencies:
   - aeson
+  - async
   - base16-bytestring
   - binary
   - bytestring
@@ -62,8 +63,11 @@ library:
   - persistent
   - persistent-postgresql
   - scientific
+  - stm
   - text
   - time
+  - transformers
+  - yesod-core
   - zlib
 
 executables:
@@ -72,7 +76,10 @@ executables:
     source-dirs: app
     ghc-options:
     - -rtsopts
+    - -threaded
     dependencies:
+    - aeson
+    - async
     - bytestring
     - cad-data
     - containers
@@ -82,6 +89,9 @@ executables:
     - persistent
     - text
     - time
+    - warp
+    - yaml
+    - yesod-core
 
 tests:
   cad-data-test:
@@ -91,6 +101,7 @@ tests:
     - hspec-discover
     dependencies:
     - aeson
+    - async
     - base16-bytestring
     - binary
     - bytestring
@@ -114,4 +125,5 @@ tests:
     - time
     - wai
     - warp
+    - yesod-core
     - zlib

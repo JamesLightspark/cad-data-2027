@@ -2,7 +2,7 @@
 
 Canada-wide address, building footprint, LiDAR and EnerGuide data gathering for HomeIQ, written in Haskell (GHC 9.12, Stack, Yesod, Persistent on PostgreSQL).
 
-Status: NAR address loader (verified on synthetic data; real-data exit test next) and the PostgreSQL registry/run store. See [docs/ledger.md](docs/ledger.md).
+Status: tranches 0 to 5 built (NAR, ODB, Microsoft, LiDAR, manifest, PostgreSQL store, job queue, JSON API); verified on synthetic data, real-data exit test next. See [docs/ledger.md](docs/ledger.md).
 
 - [Proposal](docs/proposal.md): what this builds and why
 - [Implementation plan](docs/implementation-plan.md): tranches in build order
@@ -44,6 +44,13 @@ export CAD_DATABASE_URL="host=localhost dbname=cad user=cad"
 stack exec -- cad-cli db setup
 stack exec -- cad-cli registry import          # config/units.csv
 stack exec -- cad-cli registry list            # units with their latest NAR counts
+
+# Jobs and API (PostgreSQL): queue steps, run workers, or serve the JSON API with workers
+stack exec -- cad-cli jobs enqueue nar --out data/cad2027 --units R001,R002
+stack exec -- cad-cli jobs work --workers 2 --drain
+stack exec -- cad-cli serve            # config/settings.yml: port 3000, 2 workers
+#   GET /api/units, /api/units/R001, /api/jobs, /api/jobs/1, /api/manifest.csv
+#   POST /api/jobs  {"step":"nar","out":"data/cad2027","units":["R001"]}
 
 # Compare two output folders unit by unit (exit test)
 stack exec -- cad-cli nar-compare --ours data/cad2027 --theirs ~/Projects/cad-data-2027/cad2027 --units R001,R002

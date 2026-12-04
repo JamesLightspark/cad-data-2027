@@ -12,8 +12,20 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | 2. Persistence | Done | GHC 9.4 build; integration tests against PostgreSQL 16 |
 | 3. Network sources | Done except EnerGuide | GHC 9.4 build; mock-server tests; real hosts blocked from the sandbox |
 | 4. Footprints (GDAL FFI) | Done (ODB to files; PostGIS load deferred) | GDAL 3.8 FFI tests; Microsoft parity with the prototype |
-| 5. Jobs, server, CLI | Not started | |
+| 5. Jobs, server, CLI | Done | GHC 9.4 build; queue and API tests against PostgreSQL; live smoke test |
 | 6. Status client | Not started | |
+
+## 2026-12-03 (later): tranche 5, jobs, API and CLI parity
+
+Done:
+- `CadData.Commands`: every step (`nar`, `odb`, `footprints`, `lidar`, `manifest`) as `runStep :: Env -> StepRequest -> IO (Either Text Text)`. `StepRequest` (step, out, units, provinces, zip) has JSON instances and doubles as the job payload. The CLI, the workers and the API all call it, so they cannot drift apart.
+- `CadData.Jobs`: the durable queue in `cad.job` (new `result` column). `claimNext` uses `UPDATE ... WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING`; `finishJob`; `requeueRunning` at startup; `runWorkers` (`forConcurrently_`, a `TVar` of running jobs; an exception fails the job, never the worker; `--drain` stops on an empty queue).
+- `CadData.Server` (Yesod, no sessions): `GET /api/units`, `GET /api/units/#Text` (with NAR bbox), `GET|POST /api/jobs`, `GET /api/jobs/#Int64`, `GET /api/manifest.csv`.
+- `cad-cli`: `jobs enqueue <step> ...`, `jobs list`, `jobs work [--workers N] [--drain]`, `serve [--settings config/settings.yml] [--port] [--workers] [--out]` (API and workers in one process). `config/settings.yml` holds port, workers and out; the database always comes from `--database`/`$CAD_DATABASE_URL`. Every database command now runs `setupDb` first. `-threaded` on `cad-cli`.
+- Tests (60 pass): jobs run to done or failed with stored outcomes; 6 concurrent claimers over 30 jobs never share one; jobs left running are requeued; the API over HTTP (units with NAR counts, bbox, 404, job POST 201 and GET, 400 on a bad step, manifest).
+- Live check: `serve` on PostgreSQL, a NAR job POSTed for Toronto and Ottawa on the synthetic zip, run by a worker (933,335 addresses), and the counts visible in `/api/units/R002` and the manifest.
+
+`CadData.Globals` from the plan was not needed: settings are read once and passed in `Env`/`App`; the only shared mutable state is the running-jobs `TVar`.
 
 ## 2026-12-03 (later): ODB v3 footprints through a GDAL FFI (tranche 4)
 

@@ -1,22 +1,18 @@
--- | @cad-cli@: command-line entry point for data gathering.
+-- | @cad-cli@: command-line entry point. Steps run through "CadData.Commands",
+-- the same code the job workers and the API use.
 module Main (main) where
 
+import CadData.Commands (Env (..), StepKind (..), StepRequest (..), runStep, stepRequest)
 import CadData.Db (DbError (..), runDb, setupDb, withDb)
 import CadData.Db.Conditioning (NarLatest (..), latestNar)
-import CadData.Db.Nar (recordNarRun)
-import CadData.Db.Outputs (OutputRow (..), recordOutputs)
-import CadData.Http (CachedFile (..), Http, download, newHttp)
-import CadData.Manifest (writeManifest)
 import CadData.Db.Registry (ImportSummary (..), importUnits, listUnits)
-import CadData.Registry.Parse (readRegistryFile, selectUnits, unitDirName)
+import CadData.Jobs (JobView (..), enqueue, listJobs, newRunning, requeueRunning, runWorkers)
+import CadData.Registry.Parse (readRegistryFile, selectUnits)
 import CadData.Registry.Types (RegistryId (..), Unit (..))
-import CadData.Source.Lidar (readNarBoxes, searchTiles, stacSearchUrl, writeLidarIndex)
-import CadData.Source.Microsoft (FootprintConfig (..), footprintZipName, msBaseUrl, msProvinceFile, runFootprints)
-import CadData.Source.Odb (OdbConfig (..), odbBaseUrl, odbFiles, runOdb)
+import CadData.Server (App (..))
 import CadData.Source.Nar.Compare (compareOutputs, renderReport)
-import CadData.Source.Nar.Ingest (NarConfig (..), runNar)
-import CadData.Source.Nar.Release (FetchedRelease (..), candidateReleases, fetchLatestNar, narBaseUrl)
-import CadData.Source.Nar.Types (NarSummary (..))
+import Control.Concurrent.Async (concurrently_)
+import Data.Aeson (FromJSON (..), withObject, (.!=), (.:?))
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Map.Strict qualified as Map
@@ -25,15 +21,17 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Text.IO qualified as TIO
-import Data.Time (utctDay)
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
+import Data.Yaml (decodeFileEither, prettyPrintParseException)
 import Database.Persist.Sql (ConnectionPool)
+import Network.Wai.Handler.Warp (run)
 import Options.Applicative
     ( Parser
     , auto
     , command
     , execParser
+    , flag
     , fullDesc
     , help
     , helper
@@ -48,11 +46,12 @@ import Options.Applicative
     , value
     , (<**>)
     )
+import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import System.Exit (exitFailure)
-import System.Directory (createDirectoryIfMissing, createFileLink, doesFileExist, doesPathExist, getFileSize, makeAbsolute, removeFile)
-import System.FilePath (takeDirectory, (</>))
+import System.FilePath ((</>))
 import System.IO (hFlush, hSetEncoding, stderr, stdout, utf8)
+import Yesod.Core (toWaiApp)
 
 data Global = Global
     { database :: Maybe String
@@ -60,11 +59,11 @@ data Global = Global
     , cache :: FilePath
     }
 
-data NarOpts = NarOpts
-    { zipFile :: Maybe FilePath
-    , out :: FilePath
+data StepOpts = StepOpts
+    { out :: FilePath
     , unitIds :: Maybe Text
     , provs :: Maybe Text
+    , zipFile :: Maybe FilePath
     }
 
 data CompareOpts = CompareOpts
@@ -75,28 +74,37 @@ data CompareOpts = CompareOpts
     , report :: Maybe FilePath
     }
 
-data LidarOpts = LidarOpts
-    { lidarOut :: FilePath
-    , lidarUnits :: Maybe Text
-    , stac :: Text
+-- | @config/settings.yml@ (all keys optional); command-line flags win.
+data Settings = Settings
+    { port :: Int
+    , workers :: Int
+    , outDir :: FilePath
     }
 
-data FootprintOpts = FootprintOpts
-    { fpOut :: FilePath
-    , fpUnits :: Maybe Text
-    , fpProvs :: Maybe Text
+instance FromJSON Settings where
+    parseJSON = withObject "settings" $ \o ->
+        Settings
+            <$> o .:? "port" .!= 3000
+            <*> o .:? "workers" .!= 2
+            <*> o .:? "out" .!= "data/cad2027"
+
+data ServeOpts = ServeOpts
+    { settingsFile :: FilePath
+    , portOpt :: Maybe Int
+    , workersOpt :: Maybe Int
+    , outOpt :: Maybe FilePath
     }
 
 data Command
-    = Nar NarOpts
-    | Footprints FootprintOpts
-    | Odb FootprintOpts
-    | Manifest FilePath
-    | Lidar LidarOpts
+    = Step StepKind StepOpts
     | NarCompare CompareOpts
     | DbSetup
     | RegistryImport
     | RegistryList
+    | JobsEnqueue StepKind StepOpts
+    | JobsList
+    | JobsWork Int Bool
+    | Serve ServeOpts
 
 main :: IO ()
 main = do
@@ -106,15 +114,22 @@ main = do
     envDb <- lookupEnv "CAD_DATABASE_URL"
     let g' = g{database = maybe envDb Just g.database}
     case cmd of
-        Nar o -> runNarCommand g' o
-        Lidar o -> runLidarCommand g' o
-        Footprints o -> runFootprintsCommand g' o
-        Odb o -> runOdbCommand g' o
-        Manifest o -> loadUnits g' Nothing >>= writeManifest o >>= \p -> logMsg ("wrote " <> T.pack p)
+        Step k o -> runStepCommand g' k o
         NarCompare o -> runCompareCommand g' o
-        DbSetup -> withPool g' $ \pool -> setupDb pool >>= \applied -> logMsg ("database ready; " <> tshow (length applied) <> " migration statements applied")
+        DbSetup -> withPool g' $ \_ -> logMsg "database ready"
         RegistryImport -> registryImport g'
         RegistryList -> withPool g' registryList
+        JobsEnqueue k o -> withPool g' $ \pool -> do
+            now <- getCurrentTime
+            i <- runDb pool (enqueue now (toRequest k o))
+            logMsg ("queued job " <> tshow i)
+        JobsList -> withPool g' $ \pool -> runDb pool (listJobs 50) >>= mapM_ (TIO.putStrLn . jobLine)
+        JobsWork n drain -> withPool g' $ \pool -> do
+            requeued <- runDb pool requeueRunning
+            if requeued > 0 then logMsg ("requeued " <> tshow requeued <> " interrupted jobs") else pure ()
+            running <- newRunning
+            runWorkers (envFor g' (Just pool)) pool running n drain
+        Serve o -> serve g' o
 
 globalOpts :: Parser Global
 globalOpts =
@@ -123,14 +138,19 @@ globalOpts =
         <*> strOption (long "registry" <> metavar "CSV" <> value "config/units.csv" <> help "Registry units (default config/units.csv)")
         <*> strOption (long "cache" <> metavar "DIR" <> value "data/cache" <> help "Download cache (default data/cache)")
 
+steps :: [(String, StepKind, String)]
+steps =
+    [ ("nar", StepNar, "Addresses per registry unit from the NAR (newest release downloaded unless --zip)")
+    , ("odb", StepOdb, "ODB v3 building footprints per unit, by CSD (preferred source; needs GDAL)")
+    , ("footprints", StepFootprints, "Microsoft building footprints per unit (fallback), clipped to the NAR boxes in --out")
+    , ("lidar", StepLidar, "HRDEM LiDAR tile index per unit from the STAC API, using the NAR boxes in --out")
+    , ("manifest", StepManifest, "manifest.csv: per-unit counts from every step, for the registry sheet")
+    ]
+
 commands :: Parser Command
 commands =
     hsubparser
-        ( command "nar" (info (Nar <$> narOpts) (progDesc "Addresses per registry unit from the NAR (newest release downloaded unless --zip); recorded in the database when one is given"))
-            <> command "odb" (info (Odb <$> footprintOpts) (progDesc "ODB v3 building footprints per unit, by CSD (preferred source; needs GDAL)"))
-            <> command "manifest" (info (Manifest <$> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder (default ./cad2027)")) (progDesc "manifest.csv: per-unit counts from every step, for the registry sheet"))
-            <> command "footprints" (info (Footprints <$> footprintOpts) (progDesc "Microsoft building footprints per unit (fallback source), clipped to the NAR bounding boxes in --out"))
-            <> command "lidar" (info (Lidar <$> lidarOpts) (progDesc "HRDEM LiDAR tile index per unit from the STAC API, using the NAR bounding boxes in --out"))
+        ( foldMap (\(n, k, d) -> command n (info (Step k <$> stepOpts) (progDesc (d <> "; recorded in the database when one is given")))) steps
             <> command "nar-compare" (info (NarCompare <$> compareOpts) (progDesc "Exit test: compare two NAR output folders unit by unit"))
             <> command "db" (info (hsubparser (command "setup" (info (pure DbSetup) (progDesc "Create schema cad, migrate owned tables, create SQL functions")))) (progDesc "Database"))
             <> command
@@ -143,29 +163,35 @@ commands =
                     )
                     (progDesc "Registry units in the database")
                 )
+            <> command
+                "jobs"
+                ( info
+                    ( hsubparser
+                        ( command "enqueue" (info (hsubparser (foldMap (\(n, k, d) -> command n (info (JobsEnqueue k <$> stepOpts) (progDesc d))) steps)) (progDesc "Queue a step as a job"))
+                            <> command "list" (info (pure JobsList) (progDesc "Latest 50 jobs"))
+                            <> command
+                                "work"
+                                ( info
+                                    ( JobsWork
+                                        <$> option auto (long "workers" <> metavar "N" <> value 2 <> help "Concurrent workers (default 2)")
+                                        <*> flag False True (long "drain" <> help "Stop when the queue is empty")
+                                    )
+                                    (progDesc "Run queued jobs")
+                                )
+                        )
+                    )
+                    (progDesc "Durable job queue (database)")
+                )
+            <> command "serve" (info (Serve <$> serveOpts) (progDesc "JSON API and job workers (needs a database)"))
         )
 
-narOpts :: Parser NarOpts
-narOpts =
-    NarOpts
-        <$> optional (strOption (long "zip" <> metavar "PATH" <> help "Local NAR release zip; default: download the newest release into <out>/raw"))
-        <*> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder (default ./cad2027)")
+stepOpts :: Parser StepOpts
+stepOpts =
+    StepOpts
+        <$> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder (default ./cad2027)")
         <*> optional (strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs (default: all)"))
         <*> optional (strOption (long "prov" <> metavar "ON,QC" <> help "Provinces (default: those of the selected units)"))
-
-footprintOpts :: Parser FootprintOpts
-footprintOpts =
-    FootprintOpts
-        <$> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder with nar_stats.json (default ./cad2027)")
-        <*> optional (strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs (default: every unit with a NAR bounding box)"))
-        <*> optional (strOption (long "prov" <> metavar "ON,QC" <> help "Provinces (default: those of the selected units)"))
-
-lidarOpts :: Parser LidarOpts
-lidarOpts =
-    LidarOpts
-        <$> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder with nar_stats.json (default ./cad2027)")
-        <*> optional (strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs (default: every unit with a NAR bounding box)"))
-        <*> strOption (long "stac" <> metavar "URL" <> value stacSearchUrl <> help "STAC search endpoint")
+        <*> optional (strOption (long "zip" <> metavar "PATH" <> help "nar only: local NAR release zip instead of downloading"))
 
 compareOpts :: Parser CompareOpts
 compareOpts =
@@ -176,161 +202,31 @@ compareOpts =
         <*> option auto (long "tolerance" <> metavar "DEG" <> value 1e-6 <> help "Coordinate tolerance in degrees (default 1e-6)")
         <*> optional (strOption (long "report" <> metavar "FILE" <> help "Report file (default <ours>/compare_report.txt)"))
 
-loadUnits :: Global -> Maybe Text -> IO [Unit]
-loadUnits g ids = do
-    parsed <- readRegistryFile g.registry
-    case parsed >>= selectUnits (fmap (map (\t -> RegistryId{text = t}) . splitIds) ids) of
-        Left err -> die' ("registry: " <> tshow err)
-        Right us -> pure us
+serveOpts :: Parser ServeOpts
+serveOpts =
+    ServeOpts
+        <$> strOption (long "settings" <> metavar "YAML" <> value "config/settings.yml" <> help "Settings file (default config/settings.yml; optional)")
+        <*> optional (option auto (long "port" <> metavar "PORT" <> help "HTTP port (settings: port, default 3000)"))
+        <*> optional (option auto (long "workers" <> metavar "N" <> help "Job workers (settings: workers, default 2)"))
+        <*> optional (strOption (long "out" <> metavar "DIR" <> help "Output folder for the manifest (settings: out)"))
+
+toRequest :: StepKind -> StepOpts -> StepRequest
+toRequest k o = (stepRequest k o.out){units = splitIds <$> o.unitIds, provinces = splitIds <$> o.provs, zipFile = o.zipFile}
+
+envFor :: Global -> Maybe ConnectionPool -> Env
+envFor g p = Env{registryPath = g.registry, cacheDir = g.cache, pool = p, logLine = logMsg}
 
 withPool :: Global -> (ConnectionPool -> IO a) -> IO a
 withPool g act = case g.database of
     Nothing -> die' "no database: pass --database or set CAD_DATABASE_URL"
-    Just conn -> withDb (BC.pack conn) act >>= either (\e -> die' ("database: " <> e.message)) pure
+    Just conn -> withDb (BC.pack conn) (\p -> setupDb p >> act p) >>= either (\e -> die' ("database: " <> e.message)) pure
 
-runNarCommand :: Global -> NarOpts -> IO ()
-runNarCommand g o = do
-    units <- loadUnits g o.unitIds
-    started <- getCurrentTime
-    zipPath <- case o.zipFile of
-        Just z -> pure z
-        Nothing -> do
-            http <- newHttp g.cache
-            logMsg "looking for the newest NAR release"
-            fetched <- fetchLatestNar http narBaseUrl (candidateReleases (utctDay started) 24) o.out
-            case fetched of
-                Left e -> die' ("NAR download: " <> tshow e)
-                Right f -> logMsg ("NAR " <> f.release <> " at " <> T.pack f.zipLink) >> pure f.zipLink
-    r <- runNar NarConfig{zipPath, outDir = o.out, units, provinces = splitIds <$> o.provs, logLine = logMsg}
-    case r of
-        Left err -> die' ("nar: " <> tshow err)
-        Right s -> do
-            logMsg
-                ( "release " <> s.release <> ": " <> tshow (Map.size s.perUnit) <> " units, "
-                    <> tshow s.locationsKept <> " target locations, "
-                    <> tshow s.addressRowsRead <> " address rows read"
-                )
-            case g.database of
-                Nothing -> pure ()
-                Just _ -> withPool g $ \pool -> do
-                    finished <- getCurrentTime
-                    _ <- setupDb pool
-                    rec <- runDb pool (recordNarRun started finished o.out units s)
-                    case rec of
-                        Left missing -> die' ("not recorded: run `cad-cli registry import` first; missing " <> T.intercalate "," missing)
-                        Right _ -> logMsg "run recorded in the database"
-
-runLidarCommand :: Global -> LidarOpts -> IO ()
-runLidarCommand g o = do
-    boxesE <- readNarBoxes o.lidarOut
-    boxes <- either (\e -> die' ("lidar: " <> e)) pure boxesE
-    allUnits <- loadUnits g o.lidarUnits
-    let units = [(u, b) | u <- allUnits, Just b <- [Map.lookup u.registryId.text boxes]]
-    started <- getCurrentTime
-    http <- newHttp g.cache
-    results <- mapM
-        ( \(u, b) -> do
-            r <- searchTiles http o.stac b
-            case r of
-                Left e -> logMsg ("lidar " <> u.registryId.text <> " " <> u.name <> ": " <> tshow e) >> pure Nothing
-                Right tiles -> do
-                    writeLidarIndex o.lidarOut u tiles
-                    logMsg ("lidar " <> u.registryId.text <> " " <> u.name <> ": " <> tshow (length tiles) <> " tiles" <> (if null tiles then " (no coverage: satellite blocks)" else ""))
-                    pure (Just (u, length tiles))
-        )
-        units
-    let done = [x | Just x <- results]
-    logMsg ("lidar: " <> tshow (length done) <> " of " <> tshow (length units) <> " units indexed")
-    case g.database of
-        Nothing -> pure ()
-        Just _ -> withPool g $ \pool -> do
-            finished <- getCurrentTime
-            _ <- setupDb pool
-            let rows = [OutputRow{unit = u, kind = "lidar_index", path = T.pack (o.lidarOut </> "units" </> unitDirName u </> "lidar_tiles.csv"), items = n} | (u, n) <- done]
-            rec <- runDb pool (recordOutputs started finished "lidar" "hrdem" (T.pack (show (utctDay finished))) rows)
-            either (\m -> die' ("not recorded; run `cad-cli registry import` first; missing " <> T.intercalate "," m)) (const (logMsg "run recorded in the database")) rec
-    if length done == length units then pure () else exitFailure
-
-runFootprintsCommand :: Global -> FootprintOpts -> IO ()
-runFootprintsCommand g o = do
-    boxes <- readNarBoxes o.fpOut >>= either (\e -> die' ("footprints: " <> e)) pure
-    allUnits <- loadUnits g o.fpUnits
-    let withBox = [(u, b) | u <- allUnits, Just b <- [Map.lookup u.registryId.text boxes]]
-        provs = maybe (uniq [u.prov | (u, _) <- withBox]) splitIds o.fpProvs
-    started <- getCurrentTime
-    http <- newHttp g.cache
-    done <- fmap concat . mapM
-        ( \pv -> case msProvinceFile pv of
-            Nothing -> logMsg ("footprints: no Microsoft file for " <> pv) >> pure []
-            Just stem -> do
-                zipPath <- localOrDownload http (o.fpOut </> "raw" </> T.unpack (footprintZipName stem)) (msBaseUrl <> stem <> ".zip")
-                let pu = [(u, b) | (u, b) <- withBox, u.prov == pv]
-                r <- runFootprints FootprintConfig{outDir = o.fpOut, province = pv, zipPath, units = pu, logLine = logMsg}
-                case r of
-                    Left e -> die' ("footprints " <> pv <> ": " <> tshow e)
-                    Right counts -> pure [(u, Map.findWithDefault 0 u.registryId counts) | (u, _) <- pu]
-        )
-        $ provs
-    case g.database of
-        Nothing -> pure ()
-        Just _ -> withPool g $ \pool -> do
-            finished <- getCurrentTime
-            _ <- setupDb pool
-            let rows = [OutputRow{unit = u, kind = "footprints_microsoft", path = T.pack (o.fpOut </> "units" </> unitDirName u </> "footprints_microsoft.geojsonl"), items = n} | (u, n) <- done]
-            rec <- runDb pool (recordOutputs started finished "footprints" "microsoft" "canadian-buildings-v2" rows)
-            either (\m -> die' ("not recorded; run `cad-cli registry import` first; missing " <> T.intercalate "," m)) (const (logMsg "run recorded in the database")) rec
+runStepCommand :: Global -> StepKind -> StepOpts -> IO ()
+runStepCommand g k o = case g.database of
+    Nothing -> go Nothing
+    Just _ -> withPool g (go . Just)
   where
-    uniq = Map.keys . Map.fromList . map (\x -> (x, ()))
-
-runOdbCommand :: Global -> FootprintOpts -> IO ()
-runOdbCommand g o = do
-    allUnits <- loadUnits g o.fpUnits
-    let provs = maybe (Map.keys (Map.fromList [(u.prov, ()) | u <- allUnits])) splitIds o.fpProvs
-    started <- getCurrentTime
-    http <- newHttp g.cache
-    done <- fmap concat . flip mapM provs $ \pv -> case odbFiles pv of
-        [] -> logMsg ("odb: no ODB v3 file for " <> pv) >> pure []
-        files -> do
-            zips <- mapM (\f -> localOrDownload http (o.fpOut </> "raw" </> T.unpack f) (odbBaseUrl <> f)) files
-            let pu = [u | u <- allUnits, u.prov == pv]
-            r <- runOdb OdbConfig{outDir = o.fpOut, province = pv, zips, units = pu, logLine = logMsg}
-            case r of
-                Left e -> die' ("odb " <> pv <> ": " <> e)
-                Right counts -> do
-                    let none = [u.registryId.text | u <- pu, Map.findWithDefault 0 u.registryId counts == 0]
-                    if null none then pure () else logMsg ("odb " <> pv <> ": no buildings for " <> T.intercalate "," none <> " (use the Microsoft fallback)")
-                    pure [(u, Map.findWithDefault 0 u.registryId counts) | u <- pu]
-    case g.database of
-        Nothing -> pure ()
-        Just _ -> withPool g $ \pool -> do
-            finished <- getCurrentTime
-            _ <- setupDb pool
-            let rows = [OutputRow{unit = u, kind = "footprints_odb", path = T.pack (o.fpOut </> "units" </> unitDirName u </> "footprints_odb.geojsonl"), items = n} | (u, n) <- done]
-            rec <- runDb pool (recordOutputs started finished "odb" "odb" "v3" rows)
-            either (\m -> die' ("not recorded; run `cad-cli registry import` first; missing " <> T.intercalate "," m)) (const (logMsg "run recorded in the database")) rec
-
-{- | A file already at the local path (as the prototype leaves it) wins; otherwise
-download through the cache and link it there.
--}
-localOrDownload :: Http -> FilePath -> Text -> IO FilePath
-localOrDownload http local url = do
-    have <- doesFileExist local
-    size <- if have then getFileSize local else pure 0
-    if size > 0
-        then logMsg ("using " <> T.pack local) >> pure local
-        else do
-            logMsg ("downloading " <> url)
-            r <- download http url
-            case r of
-                Left e -> die' ("download: " <> tshow e)
-                Right f -> do
-                    createDirectoryIfMissing True (takeDirectory local)
-                    whenM (doesPathExist local) (removeFile local)
-                    target <- makeAbsolute f.path
-                    createFileLink target local
-                    pure local
-  where
-    whenM c a = c >>= \b -> if b then a else pure ()
+    go p = runStep (envFor g p) (toRequest k o) >>= either die' logMsg
 
 runCompareCommand :: Global -> CompareOpts -> IO ()
 runCompareCommand g o = do
@@ -343,18 +239,23 @@ runCompareCommand g o = do
     logMsg ("report written to " <> T.pack path)
     if ok then pure () else exitFailure
 
+loadUnits :: Global -> Maybe Text -> IO [Unit]
+loadUnits g ids = do
+    parsed <- readRegistryFile g.registry
+    case parsed >>= selectUnits (fmap (map (\t -> RegistryId{text = t}) . splitIds) ids) of
+        Left err -> die' ("registry: " <> tshow err)
+        Right us -> pure us
+
 registryImport :: Global -> IO ()
 registryImport g = do
     units <- loadUnits g Nothing
     withPool g $ \pool -> do
-        _ <- setupDb pool
         now <- getCurrentTime
         s <- runDb pool (importUnits now units)
         logMsg ("registry: " <> tshow s.inserted <> " inserted, " <> tshow s.updated <> " updated, " <> tshow s.csds <> " CSDs")
 
 registryList :: ConnectionPool -> IO ()
 registryList pool = do
-    _ <- setupDb pool
     us <- runDb pool listUnits
     latest <- runDb pool latestNar
     let byId = Map.fromList [(r.registryId, r) | r <- latest]
@@ -377,6 +278,28 @@ registryList pool = do
                     )
         )
         us
+
+jobLine :: JobView -> Text
+jobLine j = T.intercalate "\t" [tshow j.jobId, j.kind, j.status, tshow j.attempts, tshow j.createdAt, fromMaybe "" j.result, fromMaybe "" j.lastError]
+
+serve :: Global -> ServeOpts -> IO ()
+serve g o = do
+    exists <- doesFileExist o.settingsFile
+    s <-
+        if exists
+            then decodeFileEither o.settingsFile >>= either (\e -> die' (T.pack (o.settingsFile <> ": " <> prettyPrintParseException e))) pure
+            else pure Settings{port = 3000, workers = 2, outDir = "data/cad2027"}
+    let p = fromMaybe s.port o.portOpt
+        n = fromMaybe s.workers o.workersOpt
+        dir = fromMaybe s.outDir o.outOpt
+    withPool g $ \pool -> do
+        requeued <- runDb pool requeueRunning
+        if requeued > 0 then logMsg ("requeued " <> tshow requeued <> " interrupted jobs") else pure ()
+        running <- newRunning
+        let env = envFor g (Just pool)
+        app <- toWaiApp App{appPool = pool, appEnv = env, appOut = dir, appRunning = running}
+        logMsg ("serving on port " <> tshow p <> " with " <> tshow n <> " workers; manifest from " <> T.pack dir)
+        concurrently_ (run p app) (runWorkers env pool running n False)
 
 splitIds :: Text -> [Text]
 splitIds = filter (not . T.null) . map (T.toUpper . T.strip) . T.splitOn ","

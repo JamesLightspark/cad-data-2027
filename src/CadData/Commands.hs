@@ -1,0 +1,225 @@
+{- | The data-gathering steps as library functions, shared by @cad-cli@, the job
+worker and the HTTP API, so all three run exactly the same code.
+
+A 'StepRequest' (also a job payload, as JSON) names the step, the output folder
+and optional unit and province filters. 'runStep' runs it, records the run in
+the database when the 'Env' has one, and returns a one-line summary or an error.
+-}
+module CadData.Commands
+    ( Env (..)
+    , StepKind (..)
+    , StepRequest (..)
+    , kindName
+    , runStep
+    , stepRequest
+    ) where
+
+import CadData.Db (runDb)
+import CadData.Db.Nar (recordNarRun)
+import CadData.Db.Outputs (OutputRow (..), recordOutputs)
+import CadData.Http (CachedFile (..), Http, download, newHttp)
+import CadData.Manifest (writeManifest)
+import CadData.Registry.Parse (readRegistryFile, selectUnits, unitDirName)
+import CadData.Registry.Types (RegistryId (..), Unit (..))
+import CadData.Source.Lidar (readNarBoxes, searchTiles, stacSearchUrl, writeLidarIndex)
+import CadData.Source.Microsoft (FootprintConfig (..), footprintZipName, msBaseUrl, msProvinceFile, runFootprints)
+import CadData.Source.Nar.Ingest (NarConfig (..), runNar)
+import CadData.Source.Nar.Release (FetchedRelease (..), candidateReleases, fetchLatestNar, narBaseUrl)
+import CadData.Source.Nar.Types (NarSummary (..), UnitStats (..))
+import CadData.Source.Odb (OdbConfig (..), odbBaseUrl, odbFiles, runOdb)
+import Control.Monad (forM, unless, when)
+import Control.Monad.IO.Class (liftIO)
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE, withExceptT)
+import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, withText, (.:), (.:?), (.=))
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime, getCurrentTime, utctDay)
+import Database.Persist.Sql (ConnectionPool)
+import System.Directory (createDirectoryIfMissing, createFileLink, doesFileExist, doesPathExist, getFileSize, makeAbsolute, removeFile)
+import System.FilePath (takeDirectory, (</>))
+
+data Env = Env
+    { registryPath :: !FilePath
+    , cacheDir :: !FilePath
+    , pool :: !(Maybe ConnectionPool)
+    -- ^ Runs are recorded when present (schema already set up).
+    , logLine :: !(Text -> IO ())
+    }
+
+data StepKind = StepNar | StepOdb | StepFootprints | StepLidar | StepManifest
+    deriving stock (Bounded, Enum, Eq, Show)
+
+kindName :: StepKind -> Text
+kindName k = case k of
+    StepNar -> "nar"
+    StepOdb -> "odb"
+    StepFootprints -> "footprints"
+    StepLidar -> "lidar"
+    StepManifest -> "manifest"
+
+instance ToJSON StepKind where
+    toJSON = toJSON . kindName
+
+instance FromJSON StepKind where
+    parseJSON = withText "step" $ \t -> case [k | k <- [minBound .. maxBound], kindName k == t] of
+        k : _ -> pure k
+        [] -> fail ("unknown step " <> T.unpack t)
+
+data StepRequest = StepRequest
+    { step :: !StepKind
+    , out :: !FilePath
+    , units :: !(Maybe [Text])
+    , provinces :: !(Maybe [Text])
+    , zipFile :: !(Maybe FilePath)
+    -- ^ NAR only: a local release zip instead of downloading.
+    }
+    deriving stock (Eq, Show)
+
+stepRequest :: StepKind -> FilePath -> StepRequest
+stepRequest k o = StepRequest{step = k, out = o, units = Nothing, provinces = Nothing, zipFile = Nothing}
+
+instance ToJSON StepRequest where
+    toJSON r = object ["step" .= r.step, "out" .= r.out, "units" .= r.units, "provinces" .= r.provinces, "zip" .= r.zipFile]
+
+instance FromJSON StepRequest where
+    parseJSON = withObject "StepRequest" $ \o ->
+        StepRequest
+            <$> o .: "step"
+            <*> o .: "out"
+            <*> o .:? "units"
+            <*> o .:? "provinces"
+            <*> o .:? "zip"
+
+type Step = ExceptT Text IO
+
+-- | Run one step; the summary is one line for logs, job records and API answers.
+runStep :: Env -> StepRequest -> IO (Either Text Text)
+runStep env r = runExceptT $ case r.step of
+    StepNar -> narStep env r
+    StepOdb -> odbStep env r
+    StepFootprints -> footprintsStep env r
+    StepLidar -> lidarStep env r
+    StepManifest -> do
+        us <- loadUnits env Nothing
+        p <- liftIO (writeManifest r.out us)
+        pure ("wrote " <> T.pack p)
+
+loadUnits :: Env -> Maybe [Text] -> Step [Unit]
+loadUnits env ids = do
+    parsed <- liftIO (readRegistryFile env.registryPath)
+    withExceptT (("registry: " <>) . T.pack . show) . ExceptT . pure $
+        parsed >>= selectUnits (fmap (map (\t -> RegistryId{text = T.toUpper (T.strip t)})) ids)
+
+provinceList :: Maybe [Text] -> [Unit] -> [Text]
+provinceList given us = maybe (Map.keys (Map.fromList [(u.prov, ()) | u <- us])) (map (T.toUpper . T.strip)) given
+
+missingUnits :: [Text] -> Text
+missingUnits m = "not recorded: run `cad-cli registry import` first; missing " <> T.intercalate "," m
+
+narStep :: Env -> StepRequest -> Step Text
+narStep env r = do
+    us <- loadUnits env r.units
+    started <- liftIO getCurrentTime
+    zipPath <- case r.zipFile of
+        Just z -> pure z
+        Nothing -> do
+            http <- liftIO (newHttp env.cacheDir)
+            liftIO (env.logLine "looking for the newest NAR release")
+            f <- withExceptT (("NAR download: " <>) . T.pack . show) . ExceptT $ fetchLatestNar http narBaseUrl (candidateReleases (utctDay started) 24) r.out
+            liftIO (env.logLine ("NAR " <> f.release <> " at " <> T.pack f.zipLink))
+            pure f.zipLink
+    s <- withExceptT (("nar: " <>) . T.pack . show) . ExceptT $ runNar NarConfig{zipPath, outDir = r.out, units = us, provinces = r.provinces, logLine = env.logLine}
+    case env.pool of
+        Nothing -> pure ()
+        Just p -> do
+            finished <- liftIO getCurrentTime
+            rec <- liftIO (runDb p (recordNarRun started finished r.out us s))
+            either (throwE . missingUnits) (const (pure ())) rec
+    pure ("nar " <> s.release <> ": " <> tshow (Map.size s.perUnit) <> " units, " <> tshow (sum [x.addresses | x <- Map.elems s.perUnit]) <> " addresses")
+
+odbStep :: Env -> StepRequest -> Step Text
+odbStep env r = do
+    us <- loadUnits env r.units
+    started <- liftIO getCurrentTime
+    http <- liftIO (newHttp env.cacheDir)
+    done <- fmap concat . forM (provinceList r.provinces us) $ \pv -> case odbFiles pv of
+        [] -> liftIO (env.logLine ("odb: no ODB v3 file for " <> pv)) >> pure []
+        files -> do
+            zips <- forM files $ \f -> localOrDownload env http (r.out </> "raw" </> T.unpack f) (odbBaseUrl <> f)
+            let pu = [u | u <- us, u.prov == pv]
+            counts <- withExceptT (("odb " <> pv <> ": ") <>) . ExceptT $ runOdb OdbConfig{outDir = r.out, province = pv, zips, units = pu, logLine = env.logLine}
+            let none = [u.registryId.text | u <- pu, Map.findWithDefault 0 u.registryId counts == 0]
+            unless (null none) $ liftIO (env.logLine ("odb " <> pv <> ": no buildings for " <> T.intercalate "," none <> " (use the Microsoft fallback)"))
+            pure [(u, Map.findWithDefault 0 u.registryId counts) | u <- pu]
+    recordRows env started "odb" "odb" "v3" [OutputRow{unit = u, kind = "footprints_odb", path = T.pack (r.out </> "units" </> unitDirName u </> "footprints_odb.geojsonl"), items = n} | (u, n) <- done]
+    pure ("odb: " <> tshow (length done) <> " units, " <> tshow (sum (map snd done)) <> " buildings")
+
+footprintsStep :: Env -> StepRequest -> Step Text
+footprintsStep env r = do
+    boxes <- withExceptT ("footprints: " <>) . ExceptT $ readNarBoxes r.out
+    us <- loadUnits env r.units
+    let withBox = [(u, b) | u <- us, Just b <- [Map.lookup u.registryId.text boxes]]
+    started <- liftIO getCurrentTime
+    http <- liftIO (newHttp env.cacheDir)
+    done <- fmap concat . forM (provinceList r.provinces (map fst withBox)) $ \pv -> case msProvinceFile pv of
+        Nothing -> liftIO (env.logLine ("footprints: no Microsoft file for " <> pv)) >> pure []
+        Just stem -> do
+            zipPath <- localOrDownload env http (r.out </> "raw" </> T.unpack (footprintZipName stem)) (msBaseUrl <> stem <> ".zip")
+            let pu = [(u, b) | (u, b) <- withBox, u.prov == pv]
+            counts <- withExceptT (("footprints " <> pv <> ": ") <>) . withExceptT (T.pack . show) . ExceptT $ runFootprints FootprintConfig{outDir = r.out, province = pv, zipPath, units = pu, logLine = env.logLine}
+            pure [(u, Map.findWithDefault 0 u.registryId counts) | (u, _) <- pu]
+    recordRows env started "footprints" "microsoft" "canadian-buildings-v2" [OutputRow{unit = u, kind = "footprints_microsoft", path = T.pack (r.out </> "units" </> unitDirName u </> "footprints_microsoft.geojsonl"), items = n} | (u, n) <- done]
+    pure ("footprints: " <> tshow (length done) <> " units, " <> tshow (sum (map snd done)) <> " buildings")
+
+lidarStep :: Env -> StepRequest -> Step Text
+lidarStep env r = do
+    boxes <- withExceptT ("lidar: " <>) . ExceptT $ readNarBoxes r.out
+    us <- loadUnits env r.units
+    let targets = [(u, b) | u <- us, Just b <- [Map.lookup u.registryId.text boxes]]
+    started <- liftIO getCurrentTime
+    http <- liftIO (newHttp env.cacheDir)
+    results <- forM targets $ \(u, b) -> do
+        res <- liftIO (searchTiles http stacSearchUrl b)
+        case res of
+            Left e -> liftIO (env.logLine ("lidar " <> u.registryId.text <> " " <> u.name <> ": " <> tshow e)) >> pure Nothing
+            Right tiles -> do
+                liftIO (writeLidarIndex r.out u tiles)
+                liftIO (env.logLine ("lidar " <> u.registryId.text <> " " <> u.name <> ": " <> tshow (length tiles) <> " tiles" <> (if null tiles then " (no coverage: satellite blocks)" else "")))
+                pure (Just (u, length tiles))
+    let done = [x | Just x <- results]
+    finished <- liftIO getCurrentTime
+    recordRows env started "lidar" "hrdem" (T.pack (show (utctDay finished))) [OutputRow{unit = u, kind = "lidar_index", path = T.pack (r.out </> "units" </> unitDirName u </> "lidar_tiles.csv"), items = n} | (u, n) <- done]
+    when (length done /= length targets) $ throwE ("lidar: " <> tshow (length targets - length done) <> " of " <> tshow (length targets) <> " units failed")
+    pure ("lidar: " <> tshow (length done) <> " units indexed, " <> tshow (length [() | (_, 0) <- done]) <> " without coverage")
+
+recordRows :: Env -> UTCTime -> Text -> Text -> Text -> [OutputRow] -> Step ()
+recordRows env started cmd src rel rows = case env.pool of
+    Nothing -> pure ()
+    Just p -> do
+        finished <- liftIO getCurrentTime
+        rec <- liftIO (runDb p (recordOutputs started finished cmd src rel rows))
+        either (throwE . missingUnits) (const (pure ())) rec
+
+{- | A file already at the local path (as the prototype leaves it) wins; otherwise
+download through the cache and link it there.
+-}
+localOrDownload :: Env -> Http -> FilePath -> Text -> Step FilePath
+localOrDownload env http local url = do
+    have <- liftIO (doesFileExist local)
+    size <- liftIO (if have then getFileSize local else pure 0)
+    if size > 0
+        then liftIO (env.logLine ("using " <> T.pack local)) >> pure local
+        else do
+            liftIO (env.logLine ("downloading " <> url))
+            f <- withExceptT (("download: " <>) . T.pack . show) . ExceptT $ download http url
+            liftIO $ do
+                createDirectoryIfMissing True (takeDirectory local)
+                exists <- doesPathExist local
+                when exists (removeFile local)
+                target <- makeAbsolute f.path
+                createFileLink target local
+            pure local
+
+tshow :: (Show a) => a -> Text
+tshow = T.pack . show
