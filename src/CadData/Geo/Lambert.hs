@@ -58,7 +58,10 @@ fromStatCanLambert q
     step phi = pi / 2 - 2 * atan (tt * ((1 - es) / (1 + es)) ** (ecc / 2))
       where
         es = ecc * sin phi
-    phi8 = foldl' (\phi _ -> step phi) (pi / 2 - 2 * atan tt) [1 .. 8 :: Int]
+    phi8 = iterateN (8 :: Int) (pi / 2 - 2 * atan tt)
+    iterateN n phi
+        | n <= 0 = phi
+        | otherwise = iterateN (n - 1) (step phi)
     latDeg = degrees phi8
     lonDeg = degrees (theta / coneN + lon0)
 

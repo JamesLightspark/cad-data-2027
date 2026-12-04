@@ -35,6 +35,26 @@ dependencies:
 # so each build only compiles what the current tranche uses.
 library:
   source-dirs: src
+  dependencies:
+  - aeson
+  - binary
+  - bytestring
+  - containers
+  - directory
+  - filepath
+  - megaparsec
+  - text
+  - zlib
+
+executables:
+  cad-cli:
+    main: Main.hs
+    source-dirs: app
+    dependencies:
+    - cad-data
+    - optparse-applicative
+    - text
+    - time
 
 tests:
   cad-data-test:
@@ -43,7 +63,16 @@ tests:
     build-tools:
     - hspec-discover
     dependencies:
+    - aeson
+    - binary
+    - bytestring
     - cad-data
+    - containers
+    - directory
+    - filepath
     - hedgehog
     - hspec
     - hspec-hedgehog
+    - temporary
+    - text
+    - zlib

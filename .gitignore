@@ -4,3 +4,4 @@ dist-newstyle/
 data/
 config/settings.local.yml
 .env
+dist-compat/
