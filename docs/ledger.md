@@ -11,9 +11,23 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | 1. Pure core | Mostly done (registry, NAR rows, bbox) | As above |
 | 2. Persistence | Done | GHC 9.4 build; integration tests against PostgreSQL 16 |
 | 3. Network sources | Done except EnerGuide | GHC 9.4 build; mock-server tests; real hosts blocked from the sandbox |
-| 4. Footprints (GDAL FFI) | Microsoft fallback done (pure Haskell); ODB via GDAL next | Synthetic parity with the prototype |
+| 4. Footprints (GDAL FFI) | Done (ODB to files; PostGIS load deferred) | GDAL 3.8 FFI tests; Microsoft parity with the prototype |
 | 5. Jobs, server, CLI | Not started | |
 | 6. Status client | Not started | |
+
+## 2026-12-03 (later): ODB v3 footprints through a GDAL FFI (tranche 4)
+
+Done:
+- `cbits/cad_gdal.{c,h}`: a small C shim over GDAL/OGR. It opens any GDAL path (including `/vsizip/`), applies an OGR SQL attribute filter to the first layer, and returns each feature with its geometry reprojected to EPSG:4326 (traditional lon/lat order) as GeoJSON text and its attributes as strings. GDAL errors are captured into the result rather than printed.
+- `CadData.Gdal.FFI` (`capi` imports) and `CadData.Gdal.foldVector`: a bracketed fold that always closes the dataset and returns failures as `GdalError` values.
+- `CadData.Source.Odb` and `cad-cli odb --out DIR [--units] [--prov]`: ODB v3 zips per province (`ODB_v3_<PROV>.zip`; Ontario `_1` to `_3`, Québec `_1` and `_2`; none for Nunavut), confirmed from StatCan's ODB page and a published download list. Features are read through `/vsizip/` with `csduid IN (...)` for the units' CSDs (first unit wins) and written to `footprints_odb.geojsonl` with every ODB attribute (".." placeholders kept). Each unit always gets a file; counts are merged into `odb_stats.json`; units with 0 buildings are logged for the Microsoft fallback. Local `<out>/raw/ODB_v3_*.zip` files are used when present, otherwise they are downloaded through the cache. With a database, the run is recorded (`footprints_odb`, source `odb`, release `v3`).
+- Build: `c-sources`, `include-dirs` and `pkg-config-dependencies: gdal` in `package.yaml`. On the Mac this needs `brew install gdal pkg-config`.
+- Tests (56 pass, plus 3 database tests pending without `CAD_TEST_DATABASE_URL`): EPSG:3347 to lon/lat through GDAL matches the Toronto PROJ fixture within 2e-6 degrees; filter, nulls, a missing dataset as an error value, and the zipped split with first-unit-wins. Test zips now carry real CRC-32s, because GDAL checks them.
+
+Deferred:
+- Loading footprints into PostGIS (`cad.footprint`) is waiting on open question 1 (where PostgreSQL runs). PostGIS is not needed for the files. When it is, `ogr2ogr` or a COPY of the GeoJSON lines will do.
+- The Référentiel québécois sur les bâtiments for Québec units.
+- A CRC-32 check in `CadData.Archive.Zip` (GDAL checks CRCs; our reader does not yet).
 
 ## 2026-12-03 (later): manifest; synthetic NAR parity rerun
 

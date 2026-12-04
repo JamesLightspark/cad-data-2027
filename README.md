@@ -11,7 +11,7 @@ Status: NAR address loader (verified on synthetic data; real-data exit test next
 
 ## Build
 
-Requires [Stack](https://docs.haskellstack.org/). GHC 9.12.4 is installed by Stack from the pinned snapshot.
+Requires [Stack](https://docs.haskellstack.org/) and GDAL with pkg-config (macOS: `brew install gdal pkg-config`; Ubuntu: `apt install libgdal-dev pkg-config`). GHC 9.12.4 is installed by Stack from the pinned snapshot.
 
 ```sh
 scripts/gotest.sh     # build and run the test suite
@@ -26,6 +26,9 @@ scripts/gocompat.sh   # fallback build on Ubuntu's GHC 9.4 (no Stackage needed)
 # Addresses per unit: newest NAR release downloaded and cached (or --zip a local one);
 # per-province runs merge into nar_stats.json
 stack exec -- cad-cli nar --out data/cad2027 --units R001,R002 [--prov AB,ON] [--zip raw/NAR_202606.zip]
+
+# ODB v3 building footprints per unit, by CSD (preferred source)
+stack exec -- cad-cli odb --out data/cad2027 --units R001,R002
 
 # Microsoft building footprints per unit (fallback source; uses the NAR bounding boxes)
 stack exec -- cad-cli footprints --out data/cad2027 --units R001,R002

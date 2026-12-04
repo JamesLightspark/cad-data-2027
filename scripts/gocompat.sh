@@ -4,7 +4,8 @@
 # GHC 9.4 predates GHC2024, so the generated .cabal is rewritten to GHC2021
 # plus the extensions GHC2024 adds. The real build is scripts/gotest.sh.
 #
-#   apt-get install ghc hpack hspec-discover libghc-{aeson,hedgehog,hspec,hspec-hedgehog,megaparsec,optparse-applicative,temporary,zlib}-dev
+#   apt-get install ghc hpack hspec-discover pkg-config libgdal-dev postgresql \
+#     libghc-{aeson,base16-bytestring,cryptohash-sha256,digest,hedgehog,hspec,hspec-hedgehog,http-client,http-client-tls,http-types,megaparsec,monad-logger,optparse-applicative,persistent,persistent-postgresql,temporary,wai,warp,zlib}-dev
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=dist-compat

@@ -12,6 +12,7 @@ import CadData.Registry.Parse (readRegistryFile, selectUnits, unitDirName)
 import CadData.Registry.Types (RegistryId (..), Unit (..))
 import CadData.Source.Lidar (readNarBoxes, searchTiles, stacSearchUrl, writeLidarIndex)
 import CadData.Source.Microsoft (FootprintConfig (..), footprintZipName, msBaseUrl, msProvinceFile, runFootprints)
+import CadData.Source.Odb (OdbConfig (..), odbBaseUrl, odbFiles, runOdb)
 import CadData.Source.Nar.Compare (compareOutputs, renderReport)
 import CadData.Source.Nar.Ingest (NarConfig (..), runNar)
 import CadData.Source.Nar.Release (FetchedRelease (..), candidateReleases, fetchLatestNar, narBaseUrl)
@@ -89,6 +90,7 @@ data FootprintOpts = FootprintOpts
 data Command
     = Nar NarOpts
     | Footprints FootprintOpts
+    | Odb FootprintOpts
     | Manifest FilePath
     | Lidar LidarOpts
     | NarCompare CompareOpts
@@ -107,6 +109,7 @@ main = do
         Nar o -> runNarCommand g' o
         Lidar o -> runLidarCommand g' o
         Footprints o -> runFootprintsCommand g' o
+        Odb o -> runOdbCommand g' o
         Manifest o -> loadUnits g' Nothing >>= writeManifest o >>= \p -> logMsg ("wrote " <> T.pack p)
         NarCompare o -> runCompareCommand g' o
         DbSetup -> withPool g' $ \pool -> setupDb pool >>= \applied -> logMsg ("database ready; " <> tshow (length applied) <> " migration statements applied")
@@ -124,6 +127,7 @@ commands :: Parser Command
 commands =
     hsubparser
         ( command "nar" (info (Nar <$> narOpts) (progDesc "Addresses per registry unit from the NAR (newest release downloaded unless --zip); recorded in the database when one is given"))
+            <> command "odb" (info (Odb <$> footprintOpts) (progDesc "ODB v3 building footprints per unit, by CSD (preferred source; needs GDAL)"))
             <> command "manifest" (info (Manifest <$> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder (default ./cad2027)")) (progDesc "manifest.csv: per-unit counts from every step, for the registry sheet"))
             <> command "footprints" (info (Footprints <$> footprintOpts) (progDesc "Microsoft building footprints per unit (fallback source), clipped to the NAR bounding boxes in --out"))
             <> command "lidar" (info (Lidar <$> lidarOpts) (progDesc "HRDEM LiDAR tile index per unit from the STAC API, using the NAR bounding boxes in --out"))
@@ -277,6 +281,33 @@ runFootprintsCommand g o = do
             either (\m -> die' ("not recorded; run `cad-cli registry import` first; missing " <> T.intercalate "," m)) (const (logMsg "run recorded in the database")) rec
   where
     uniq = Map.keys . Map.fromList . map (\x -> (x, ()))
+
+runOdbCommand :: Global -> FootprintOpts -> IO ()
+runOdbCommand g o = do
+    allUnits <- loadUnits g o.fpUnits
+    let provs = maybe (Map.keys (Map.fromList [(u.prov, ()) | u <- allUnits])) splitIds o.fpProvs
+    started <- getCurrentTime
+    http <- newHttp g.cache
+    done <- fmap concat . flip mapM provs $ \pv -> case odbFiles pv of
+        [] -> logMsg ("odb: no ODB v3 file for " <> pv) >> pure []
+        files -> do
+            zips <- mapM (\f -> localOrDownload http (o.fpOut </> "raw" </> T.unpack f) (odbBaseUrl <> f)) files
+            let pu = [u | u <- allUnits, u.prov == pv]
+            r <- runOdb OdbConfig{outDir = o.fpOut, province = pv, zips, units = pu, logLine = logMsg}
+            case r of
+                Left e -> die' ("odb " <> pv <> ": " <> e)
+                Right counts -> do
+                    let none = [u.registryId.text | u <- pu, Map.findWithDefault 0 u.registryId counts == 0]
+                    if null none then pure () else logMsg ("odb " <> pv <> ": no buildings for " <> T.intercalate "," none <> " (use the Microsoft fallback)")
+                    pure [(u, Map.findWithDefault 0 u.registryId counts) | u <- pu]
+    case g.database of
+        Nothing -> pure ()
+        Just _ -> withPool g $ \pool -> do
+            finished <- getCurrentTime
+            _ <- setupDb pool
+            let rows = [OutputRow{unit = u, kind = "footprints_odb", path = T.pack (o.fpOut </> "units" </> unitDirName u </> "footprints_odb.geojsonl"), items = n} | (u, n) <- done]
+            rec <- runDb pool (recordOutputs started finished "odb" "odb" "v3" rows)
+            either (\m -> die' ("not recorded; run `cad-cli registry import` first; missing " <> T.intercalate "," m)) (const (logMsg "run recorded in the database")) rec
 
 {- | A file already at the local path (as the prototype leaves it) wins; otherwise
 download through the cache and link it there.

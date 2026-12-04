@@ -5,6 +5,7 @@ license: AllRightsReserved
 build-type: Simple
 extra-source-files:
 - README.md
+- cbits/cad_gdal.h
 - config/models/cad.persistentmodels
 - config/units.csv
 
@@ -36,6 +37,14 @@ dependencies:
 # so each build only compiles what the current tranche uses.
 library:
   source-dirs: src
+  c-sources:
+  - cbits/cad_gdal.c
+  include-dirs:
+  - cbits
+  install-includes:
+  - cad_gdal.h
+  pkg-config-dependencies:
+  - gdal
   dependencies:
   - aeson
   - base16-bytestring
@@ -87,17 +96,19 @@ tests:
     - bytestring
     - cad-data
     - case-insensitive
-    - cryptohash-sha256
-    - http-client
-    - http-client-tls
-    - http-types
     - containers
+    - cryptohash-sha256
+    - digest
     - directory
     - filepath
     - hedgehog
+    - http-client
+    - http-client-tls
+    - http-types
     - hspec
     - hspec-hedgehog
     - persistent
+    - scientific
     - temporary
     - text
     - time
