@@ -43,6 +43,7 @@ library:
   - directory
   - filepath
   - megaparsec
+  - scientific
   - text
   - zlib
 
@@ -50,8 +51,11 @@ executables:
   cad-cli:
     main: Main.hs
     source-dirs: app
+    ghc-options:
+    - -rtsopts
     dependencies:
     - cad-data
+    - filepath
     - optparse-applicative
     - text
     - time

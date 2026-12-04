@@ -3,8 +3,10 @@ module Main (main) where
 
 import CadData.Registry.Parse (readRegistryFile, selectUnits)
 import CadData.Registry.Types (RegistryId (..))
+import CadData.Source.Nar.Compare (compareOutputs, renderReport)
 import CadData.Source.Nar.Ingest (NarConfig (..), runNar)
 import CadData.Source.Nar.Types (NarSummary (..))
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -20,6 +22,8 @@ import Options.Applicative
     , info
     , long
     , metavar
+    , auto
+    , option
     , optional
     , progDesc
     , strOption
@@ -28,6 +32,7 @@ import Options.Applicative
     , (<**>)
     )
 import System.Exit (exitFailure)
+import System.FilePath ((</>))
 import System.IO (hFlush, stderr)
 
 data NarOpts = NarOpts
@@ -38,19 +43,42 @@ data NarOpts = NarOpts
     , provs :: Maybe Text
     }
 
-newtype Command = Nar NarOpts
+data CompareOpts = CompareOpts
+    { ours :: FilePath
+    , theirs :: FilePath
+    , registryC :: FilePath
+    , unitIdsC :: Text
+    , tol :: Double
+    , report :: Maybe FilePath
+    }
+
+data Command
+    = Nar NarOpts
+    | NarCompare CompareOpts
 
 main :: IO ()
 main = do
     cmd <- execParser (info (commands <**> helper) (fullDesc <> progDesc "HomeIQ Canada-wide data gathering"))
     case cmd of
         Nar o -> runNarCommand o
+        NarCompare o -> runCompareCommand o
 
 commands :: Parser Command
 commands =
     subparser
         ( command "nar" (info (Nar <$> narOpts <**> helper) (progDesc "Addresses per registry unit from a local NAR release zip"))
+            <> command "nar-compare" (info (NarCompare <$> compareOpts <**> helper) (progDesc "Exit test: compare two NAR output folders unit by unit"))
         )
+
+compareOpts :: Parser CompareOpts
+compareOpts =
+    CompareOpts
+        <$> strOption (long "ours" <> metavar "DIR" <> help "Output folder of cad-cli nar")
+        <*> strOption (long "theirs" <> metavar "DIR" <> help "Output folder to compare against (the Python prototype's cad2027)")
+        <*> strOption (long "registry" <> metavar "CSV" <> value "config/units.csv" <> help "Registry units (default config/units.csv)")
+        <*> strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs to compare")
+        <*> option auto (long "tolerance" <> metavar "DEG" <> value 1e-6 <> help "Coordinate tolerance in degrees (default 1e-6)")
+        <*> optional (strOption (long "report" <> metavar "FILE" <> help "Report file (default <ours>/compare_report.txt)"))
 
 narOpts :: Parser NarOpts
 narOpts =
@@ -87,6 +115,24 @@ runNarCommand o = do
                         )
   where
     splitList = filter (not . T.null) . map (T.toUpper . T.strip) . T.splitOn ","
+
+runCompareCommand :: CompareOpts -> IO ()
+runCompareCommand o = do
+    parsed <- readRegistryFile o.registryC
+    let ids = Just (map (\t -> RegistryId{text = t}) (splitIds o.unitIdsC))
+    case parsed >>= selectUnits ids of
+        Left err -> die' ("registry: " <> T.pack (show err))
+        Right units -> do
+            rep <- compareOutputs o.tol o.ours o.theirs units
+            let (txt, ok) = renderReport rep
+                path = fromMaybe (o.ours </> "compare_report.txt") o.report
+            TIO.writeFile path txt
+            TIO.hPutStr stderr txt
+            logMsg ("report written to " <> T.pack path)
+            if ok then pure () else exitFailure
+
+splitIds :: Text -> [Text]
+splitIds = filter (not . T.null) . map (T.toUpper . T.strip) . T.splitOn ","
 
 logMsg :: Text -> IO ()
 logMsg msg = do

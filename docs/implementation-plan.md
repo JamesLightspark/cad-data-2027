@@ -10,11 +10,11 @@ Decision 30 Nov 2026 (James): build the address loader before anything else, usi
 
 Scope (no database yet; files out, like the prototype):
 - From tranche 1: `CadData.Registry.*` (read `config/units.csv`), `CadData.Source.Nar.Types` and `.Row` (header-driven rows, the real 2026 layout in the ledger), `CadData.Geo.BBox`.
-- From tranche 3: `CadData.Source.Nar.Ingest`: stream `NAR_*.zip` entry by entry (`zip` conduit API), only the province files the selected units need; pass 1 keeps `LOC_GUID -> (unit, CSD, lat, lon)` for target CSDs; pass 2 joins address rows on `LOC_GUID`, falling back to `BG_X`/`BG_Y` through `CadData.Geo.Lambert`.
+- From tranche 3: `CadData.Source.Nar.Ingest`: stream `NAR_*.zip` entry by entry (own `CadData.Archive.Zip` on `zlib`; see ledger 3 Dec), only the province files the selected units need; pass 1 keeps `LOC_GUID -> (unit, CSD, lat, lon)` for target CSDs; pass 2 joins address rows on `LOC_GUID`, falling back to `BG_X`/`BG_Y` through `CadData.Geo.Lambert`.
 - Executable `cad-cli nar --zip PATH --out DIR [--units R001,...] [--prov ON,QC]`, writing `DIR/units/<id>_<name>/addresses_nar.csv` and `DIR/nar_stats.json` with the same columns and stats keys as the prototype, so outputs diff directly. Use a local zip when given; network download comes later.
 - Must run in bounded memory on the full file (keep only target-CSD locations).
 
-Exit test, on the 15 largest client units (R001-R008, R010, R029, R030, R032, R036, R037, R038) against the prototype output in `~/Projects/cad-data-2027/cad2027/` (6,908,527 addresses):
+Exit test (`scripts/exit-test.sh`, `cad-cli nar-compare`), on the 15 largest client units (R001-R008, R010, R029, R030, R032, R036, R037, R038) against the prototype output in `~/Projects/cad-data-2027/cad2027/` (6,908,527 addresses):
 1. Per unit, `addresses`, `residential`, `locations`, `residential_locations` and `no_coords` equal the prototype's `nar_stats.json`.
 2. Per unit, the sets of `ADDR_GUID` are identical.
 3. For each `ADDR_GUID`, latitude and longitude agree within 1e-6 degrees.

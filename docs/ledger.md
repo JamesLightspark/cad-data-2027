@@ -6,14 +6,35 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 
 | Tranche | State | Built and tested |
 | --- | --- | --- |
-| 0. Scaffold | Written | No: needs a GHC 9.12 machine |
-| Priority: NAR address loader | Next (decided 30 Nov) | |
-| 1. Pure core | Not started | |
+| 0. Scaffold | Done | GHC 9.4 compatibility build only (see 3 Dec); GHC 9.12 build pending |
+| Priority: NAR address loader | Built; real-data exit test pending | GHC 9.4 build, 37 tests, synthetic Ontario-scale parity with the prototype |
+| 1. Pure core | Mostly done (registry, NAR rows, bbox) | As above |
 | 2. Persistence | Not started | |
 | 3. Network sources | Not started | |
 | 4. Footprints (GDAL FFI) | Not started | |
 | 5. Jobs, server, CLI | Not started | |
 | 6. Status client | Not started | |
+
+## 2026-12-03: NAR address loader built and verified on synthetic data
+
+Done:
+- `CadData.Registry.{Types,Parse}`: `config/units.csv` read as UTF-8 regardless of locale (quoted names, BOM, CRLF), first-unit-wins CSD map, `--units` selection (unknown IDs are an error), prototype-identical folder names.
+- `CadData.Archive.Zip`: streaming ZIP reader (central directory, stored and deflate, ZIP64) on `zlib` and `binary`. Replaces the planned `zip` package: no bzip2/zstd C dependency, and it could be built here. No CRC check yet.
+- `CadData.Source.Nar.{Types,Row,Ingest}`: the two-pass `LOC_GUID` join. GUIDs are packed into two `Word64`s (case kept, so keys compare exactly like strings). CSV in and out follows Python's `csv` defaults (quoting, stray quotes, quoted newlines, CRLF, invalid UTF-8 as U+FFFD). Coordinates come from the location, else from the address row's `BG_LATITUDE`/`BG_LONGITUDE`, else from `BG_X`/`BG_Y` through `CadData.Geo.Lambert` (`%.7f`). `nar_stats.json` is merged across runs. One difference: `no_coords` is always written, where the prototype omits it when it is 0.
+- `CadData.Source.Nar.Compare` and `cad-cli nar-compare`: the exit test (stats, `ADDR_GUID` sets, coordinates within 1e-6), one unit in memory at a time.
+- `cad-cli nar --zip --out [--units] [--prov] [--registry]`; `-rtsopts` so `+RTS -s` reports memory.
+- `scripts/exit-test.sh`: the full exit test on the 15 client units, one command on the Mac.
+- `scripts/gocompat.sh`: build with Ubuntu's GHC 9.4.7 and `libghc-*` packages, for sandboxes that cannot reach Stackage. It rewrites the generated `.cabal` to GHC2021 plus the GHC2024 extensions and relaxes the `base` bound. Code is kept valid for both 9.4 and 9.12 (no `foldl'` from Prelude, no record fields on sum types).
+- First compiled build of the repository: everything compiles with `-Wall -Werror` on GHC 9.4.7; 37 hspec/Hedgehog tests pass. Fixed on the way: partial record fields on error types (now positional constructors), a defaulting warning, and locale-dependent reading of `units.csv`.
+
+Verified on synthetic data (generator not committed): an Ontario-scale NAR zip in the real 2026 layout (6M locations in 2 parts, 7M addresses in 3 parts, BOM, 1 in 97 locations without coordinates, quoted street names). Run against the Python prototype (`cad_fetch.py` from Drive, sha256 4ac3b268…) for the same five registry units (R002, R003, R004, R007, R008):
+- All five `addresses_nar.csv` files are byte-identical to the prototype's, from both the deflated and the stored zip; stats and bounding boxes are equal; `nar-compare` passes.
+- Speed and memory: 21 s for 7M address rows, 612 MB maximum residency with 2.4M target locations (the prototype took 45 s). `nar-compare` took 15 s at 382 MB.
+- First-unit-wins confirmed: Brampton (R009) gets no addresses because Peel (R004) lists CSD 3521010 first, as in the prototype.
+
+Not done (blocked):
+- Real-data exit test: the NAR zip and prototype output are on James's Mac, and this session could not get access to `~/Projects/cad-data-2027`. Run `scripts/exit-test.sh` on the Mac (Stack and GHCup are installed there). If it passes, retire the Python as the plan says.
+- GHC 9.12 build: not run (no Stackage from here). Expect at most small `-Werror` fixes.
 
 ## 2026-11-30 (decision): Haskell address loader first, then retire Python
 

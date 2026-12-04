@@ -2,7 +2,7 @@
 
 Canada-wide address, building footprint, LiDAR and EnerGuide data gathering for HomeIQ, written in Haskell (GHC 9.12, Stack, Yesod, Persistent on PostgreSQL).
 
-Status: tranche 0 (scaffold). See [docs/ledger.md](docs/ledger.md).
+Status: NAR address loader built and verified on synthetic data; the real-data exit test is next. See [docs/ledger.md](docs/ledger.md).
 
 - [Proposal](docs/proposal.md): what this builds and why
 - [Implementation plan](docs/implementation-plan.md): tranches in build order
@@ -16,6 +16,18 @@ Requires [Stack](https://docs.haskellstack.org/). GHC 9.12.4 is installed by Sta
 ```sh
 scripts/gotest.sh     # build and run the test suite
 scripts/goghci.sh     # GHCi on the library and tests
+scripts/exit-test.sh  # NAR loader vs the Python prototype, 15 client units
+scripts/gocompat.sh   # fallback build on Ubuntu's GHC 9.4 (no Stackage needed)
+```
+
+## Usage
+
+```sh
+# Addresses per unit from a local NAR release (per-province runs merge into nar_stats.json)
+stack exec -- cad-cli nar --zip raw/NAR_202606.zip --out data/cad2027 --units R001,R002 [--prov AB,ON]
+
+# Compare two output folders unit by unit (exit test)
+stack exec -- cad-cli nar-compare --ours data/cad2027 --theirs ~/Projects/cad-data-2027/cad2027 --units R001,R002
 ```
 
 ## Data sources
