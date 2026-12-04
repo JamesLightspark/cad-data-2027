@@ -3,9 +3,11 @@ with typed wrappers. A changed function gets a new version suffix rather than
 being altered in place, so older callers keep working.
 -}
 module CadData.Db.Conditioning
-    ( NarLatest (..)
+    ( LatestOutput (..)
+    , NarLatest (..)
     , conditionDb
     , latestNar
+    , latestOutputs
     , unitBBox
     ) where
 
@@ -29,9 +31,26 @@ data NarLatest = NarLatest
     }
     deriving stock (Eq, Show)
 
+-- | Latest output of each kind per unit (@cad.cad_latest_outputs_v1@).
+data LatestOutput = LatestOutput
+    { registryId :: !Text
+    , kind :: !Text
+    , items :: !Int
+    , path :: !Text
+    , createdAt :: !UTCTime
+    }
+    deriving stock (Eq, Show)
+
 functions :: [Text]
 functions =
-    [ "CREATE OR REPLACE FUNCTION cad.cad_latest_nar_v1()\n\
+    [ "CREATE OR REPLACE FUNCTION cad.cad_latest_outputs_v1()\n\
+      \RETURNS TABLE (registry_id text, kind text, items bigint, path text, created_at timestamptz)\n\
+      \LANGUAGE sql STABLE AS $$\n\
+      \  SELECT DISTINCT ON (u.id, o.kind) u.registry_id, o.kind, o.items::bigint, o.path, o.created_at\n\
+      \  FROM cad.unit u JOIN cad.unit_output o ON o.unit = u.id\n\
+      \  ORDER BY u.id, o.kind, o.created_at DESC, o.id DESC\n\
+      \$$"
+    , "CREATE OR REPLACE FUNCTION cad.cad_latest_nar_v1()\n\
       \RETURNS TABLE (registry_id text, unit_name text, wave text, release text,\n\
       \               addresses bigint, residential bigint, locations bigint,\n\
       \               residential_locations bigint, no_coords bigint, created_at timestamptz)\n\
@@ -82,6 +101,11 @@ latestNar = map toRow <$> rawSql "SELECT * FROM cad.cad_latest_nar_v1()" []
             , noCoords = nc
             , createdAt = at
             }
+
+latestOutputs :: SqlPersistT IO [LatestOutput]
+latestOutputs = map toRow <$> rawSql "SELECT * FROM cad.cad_latest_outputs_v1()" []
+  where
+    toRow (Single rid, Single k, Single n, Single p, Single at) = LatestOutput{registryId = rid, kind = k, items = n, path = p, createdAt = at}
 
 -- | Bounding box of the unit's latest NAR addresses, if any.
 unitBBox :: Text -> SqlPersistT IO (Maybe BBox)

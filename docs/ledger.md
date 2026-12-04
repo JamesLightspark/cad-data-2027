@@ -13,7 +13,15 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | 3. Network sources | Done except EnerGuide | GHC 9.4 build; mock-server tests; real hosts blocked from the sandbox |
 | 4. Footprints (GDAL FFI) | Done (ODB to files; PostGIS load deferred) | GDAL 3.8 FFI tests; Microsoft parity with the prototype |
 | 5. Jobs, server, CLI | Done | GHC 9.4 build; queue and API tests against PostgreSQL; live smoke test |
-| 6. Status client | Not started | |
+| 6. Status client | Done | Vite build + tsc strict; headless Chrome screenshots, no console errors |
+
+## 2026-12-03 (later): tranche 6, status page
+
+Done:
+- `web/`: Vite and TypeScript (strict, no framework). Shows summary tiles (units, with NAR, with footprints, with LiDAR coverage, active and failed jobs); filters by wave, province, text and "missing data only"; a per-unit table (NAR addresses, buildings, ODB, Microsoft, LiDAR tiles); per-unit queue buttons (LiDAR needs NAR first; a button is disabled while a job of that step covering the unit is active); a bulk "Queue NAR for these units"; recent jobs with status. Refreshes every 5 s. `npm run dev` proxies `/api` to a running server.
+- API: `GET /api/settings` (output folder); `/api/units` now includes `outputs` (latest output of each kind per unit, from the new `cad.cad_latest_outputs_v1()`). Yesod serves the built page at `/` and `/assets/*` from `web/dist` (settings key `web`), rejecting path segments that could escape it; without a build, the API runs alone.
+- LiDAR job errors now include the first unit's cause.
+- Checked: `tsc --noEmit` clean; served from `cad-cli serve` on PostgreSQL and screenshotted in headless Chrome (full table and a search), no console errors after adding a favicon. 60 tests pass.
 
 ## 2026-12-03 (later): tranche 5, jobs, API and CLI parity
 

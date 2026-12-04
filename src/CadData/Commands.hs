@@ -182,15 +182,21 @@ lidarStep env r = do
     results <- forM targets $ \(u, b) -> do
         res <- liftIO (searchTiles http stacSearchUrl b)
         case res of
-            Left e -> liftIO (env.logLine ("lidar " <> u.registryId.text <> " " <> u.name <> ": " <> tshow e)) >> pure Nothing
+            Left e -> do
+                let msg = u.registryId.text <> " " <> u.name <> ": " <> tshow e
+                liftIO (env.logLine ("lidar " <> msg))
+                pure (Left msg)
             Right tiles -> do
                 liftIO (writeLidarIndex r.out u tiles)
                 liftIO (env.logLine ("lidar " <> u.registryId.text <> " " <> u.name <> ": " <> tshow (length tiles) <> " tiles" <> (if null tiles then " (no coverage: satellite blocks)" else "")))
-                pure (Just (u, length tiles))
-    let done = [x | Just x <- results]
+                pure (Right (u, length tiles))
+    let done = [x | Right x <- results]
+        failures = [m | Left m <- results]
     finished <- liftIO getCurrentTime
     recordRows env started "lidar" "hrdem" (T.pack (show (utctDay finished))) [OutputRow{unit = u, kind = "lidar_index", path = T.pack (r.out </> "units" </> unitDirName u </> "lidar_tiles.csv"), items = n} | (u, n) <- done]
-    when (length done /= length targets) $ throwE ("lidar: " <> tshow (length targets - length done) <> " of " <> tshow (length targets) <> " units failed")
+    case failures of
+        first : _ -> throwE ("lidar: " <> tshow (length failures) <> " of " <> tshow (length targets) <> " units failed; first: " <> first)
+        [] -> pure ()
     pure ("lidar: " <> tshow (length done) <> " units indexed, " <> tshow (length [() | (_, 0) <- done]) <> " without coverage")
 
 recordRows :: Env -> UTCTime -> Text -> Text -> Text -> [OutputRow] -> Step ()

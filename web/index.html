@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HomeIQ Canada data gathering</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231f5fbf'/%3E%3Cpath d='M3 9l5-5 5 5v4H3z' fill='white'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <h1>HomeIQ Canada data gathering</h1>
+        <p class="sub" id="sub">Registry units, source status and jobs</p>
+      </div>
+      <span class="live" id="live">connecting…</span>
+    </header>
+    <div class="banner" id="banner" hidden></div>
+    <section class="tiles" id="tiles"></section>
+    <section class="panel">
+      <div class="controls">
+        <input id="search" type="search" placeholder="Search unit or ID" />
+        <select id="wave"><option value="">All waves</option></select>
+        <select id="prov"><option value="">All provinces</option></select>
+        <label class="check"><input id="missing" type="checkbox" /> Missing data only</label>
+        <span class="count" id="count"></span>
+        <button id="bulk" class="secondary" type="button">Queue NAR for these units</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Unit</th><th>Prov</th><th>Wave</th>
+              <th class="num">NAR addresses</th><th class="num">Buildings</th>
+              <th class="num">ODB</th><th class="num">Microsoft</th><th class="num">LiDAR tiles</th>
+              <th>Queue</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Recent jobs</h2>
+      <ol class="jobs" id="jobs"></ol>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -79,6 +79,7 @@ data Settings = Settings
     { port :: Int
     , workers :: Int
     , outDir :: FilePath
+    , webDir :: FilePath
     }
 
 instance FromJSON Settings where
@@ -87,6 +88,7 @@ instance FromJSON Settings where
             <$> o .:? "port" .!= 3000
             <*> o .:? "workers" .!= 2
             <*> o .:? "out" .!= "data/cad2027"
+            <*> o .:? "web" .!= "web/dist"
 
 data ServeOpts = ServeOpts
     { settingsFile :: FilePath
@@ -288,7 +290,7 @@ serve g o = do
     s <-
         if exists
             then decodeFileEither o.settingsFile >>= either (\e -> die' (T.pack (o.settingsFile <> ": " <> prettyPrintParseException e))) pure
-            else pure Settings{port = 3000, workers = 2, outDir = "data/cad2027"}
+            else pure Settings{port = 3000, workers = 2, outDir = "data/cad2027", webDir = "web/dist"}
     let p = fromMaybe s.port o.portOpt
         n = fromMaybe s.workers o.workersOpt
         dir = fromMaybe s.outDir o.outOpt
@@ -297,8 +299,9 @@ serve g o = do
         if requeued > 0 then logMsg ("requeued " <> tshow requeued <> " interrupted jobs") else pure ()
         running <- newRunning
         let env = envFor g (Just pool)
-        app <- toWaiApp App{appPool = pool, appEnv = env, appOut = dir, appRunning = running}
-        logMsg ("serving on port " <> tshow p <> " with " <> tshow n <> " workers; manifest from " <> T.pack dir)
+        hasWeb <- doesFileExist (s.webDir </> "index.html")
+        app <- toWaiApp App{appPool = pool, appEnv = env, appOut = dir, appRunning = running, appWeb = if hasWeb then Just s.webDir else Nothing}
+        logMsg ("serving on port " <> tshow p <> " with " <> tshow n <> " workers; output folder " <> T.pack dir <> (if hasWeb then "; status page at /" else "; no status page (build web/ with npm run build)"))
         concurrently_ (run p app) (runWorkers env pool running n False)
 
 splitIds :: Text -> [Text]

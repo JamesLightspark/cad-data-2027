@@ -46,7 +46,7 @@ spec = describe "CadData.Server (PostgreSQL)" $
         _ <- runDb pool (recordNarRun now now dir us summary)
         running <- newRunning
         let env = Env{registryPath = "config/units.csv", cacheDir = dir, pool = Just pool, logLine = const (pure ())}
-        app <- toWaiApp App{appPool = pool, appEnv = env, appOut = dir, appRunning = running}
+        app <- toWaiApp App{appPool = pool, appEnv = env, appOut = dir, appRunning = running, appWeb = Nothing}
         mgr <- newManager (managerSetProxy noProxy defaultManagerSettings)
         testWithApplication (pure app) $ \port -> do
             let call m path body = do
@@ -73,6 +73,11 @@ spec = describe "CadData.Server (PostgreSQL)" $
             fst <$> call "POST" "/api/jobs" "{\"step\":\"bogus\",\"out\":\"x\"}" >>= (`shouldBe` 400)
             (s5, b5) <- call "GET" "/api/manifest.csv" ""
             (s5, BL.take 12 b5) `shouldBe` (200, "Registry ID,")
+            (s6, b6) <- call "GET" "/api/settings" ""
+            (s6, decodeObj b6 >>= KM.lookup "out") `shouldBe` (200, Just (toJSON dir))
+            -- No built page configured: the API still works, / is 404, and paths cannot escape.
+            fst <$> call "GET" "/" "" >>= (`shouldBe` 404)
+            fst <$> call "GET" "/assets/..%2F..%2Fetc%2Fpasswd" "" >>= (`shouldBe` 404)
   where
     decodeObj b = case decode b of
         Just (Object o) -> Just o

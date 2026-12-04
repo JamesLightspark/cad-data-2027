@@ -5,3 +5,5 @@ data/
 config/settings.local.yml
 .env
 dist-compat/
+web/node_modules/
+web/dist/

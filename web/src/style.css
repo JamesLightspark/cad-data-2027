@@ -1,0 +1,51 @@
+:root {
+  --bg: #f6f7f9; --panel: #fff; --ink: #1c2430; --muted: #66707d; --line: #e3e6eb;
+  --accent: #1f5fbf; --ok: #1e7b4f; --ok-bg: #e6f4ec; --warn: #9a6400; --warn-bg: #fdf3e1;
+  --bad: #b3261e; --bad-bg: #fbe9e8; --none: #9aa3ad;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink); background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; max-width: 1400px; margin-inline: auto; }
+h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+.sub { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.live { font-size: 12px; color: var(--muted); padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
+.live.ok::before { content: "●"; color: var(--ok); margin-right: 6px; }
+.live.bad::before { content: "●"; color: var(--bad); margin-right: 6px; }
+.banner { background: var(--bad-bg); color: var(--bad); border: 1px solid #f0c6c3; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.tile .label { font-size: 12px; color: var(--muted); }
+.tile .value { font-size: 24px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tile .of { font-size: 13px; color: var(--muted); font-weight: 400; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+input[type="search"], select { font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+input[type="search"] { min-width: 220px; }
+.check { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.count { font-size: 13px; color: var(--muted); margin-left: auto; }
+button { font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+button.secondary { background: #fff; color: var(--accent); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+.table-wrap { overflow: auto; max-height: 62vh; border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { position: sticky; top: 0; background: #fafbfc; text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.none { color: var(--none); }
+td.zero { color: var(--warn); }
+.id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+.queue { display: flex; gap: 4px; }
+.jobs { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.jobs li { display: grid; grid-template-columns: 56px 90px 80px 1fr 150px; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.jobs li:last-child { border-bottom: 0; }
+.pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; text-align: center; }
+.pill.done { background: var(--ok-bg); color: var(--ok); }
+.pill.failed { background: var(--bad-bg); color: var(--bad); }
+.pill.running, .pill.queued { background: var(--warn-bg); color: var(--warn); }
+.jobs .msg { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jobs .when { color: var(--muted); font-size: 12px; text-align: right; }
+.empty { color: var(--muted); font-size: 13px; padding: 8px 0; }

@@ -14,6 +14,8 @@
 > POST /api/jobs             enqueue a StepRequest; answers {"id": n}
 > GET  /api/jobs/#Int64      one job
 > GET  /api/manifest.csv     manifest for the registry sheet (regenerated)
+> GET  /api/settings         output folder used for queued steps
+> GET  /                     status page (web/dist, built with Vite)
 
 Every endpoint has a @cad-cli@ equivalent.
 -}
@@ -21,7 +23,7 @@ module CadData.Server where
 
 import CadData.Commands (Env (..), StepRequest (..))
 import CadData.Db (runDb)
-import CadData.Db.Conditioning (NarLatest (..), latestNar, unitBBox)
+import CadData.Db.Conditioning (LatestOutput (..), NarLatest (..), latestNar, latestOutputs, unitBBox)
 import CadData.Db.Registry (listUnits)
 import CadData.Geo.BBox qualified as BBox
 import CadData.Jobs (Running, enqueue, getJob, listJobs)
@@ -30,11 +32,15 @@ import CadData.Registry.Types (CsdCode (..), RegistryId (..), Unit (..))
 import Control.Concurrent.STM (readTVarIO)
 import Data.ByteString qualified as BS
 import Data.Int (Int64)
+import Data.Aeson.Key qualified as Key
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Time (getCurrentTime)
 import Database.Persist.Sql (ConnectionPool)
 import Network.HTTP.Types (status201)
+import System.Directory (doesFileExist)
+import System.FilePath ((</>))
 import Yesod.Core
 
 data App = App
@@ -43,6 +49,8 @@ data App = App
     , appOut :: FilePath
     -- ^ Output folder the manifest is built from.
     , appRunning :: Running
+    , appWeb :: Maybe FilePath
+    -- ^ Built status page (@web/dist@); the API works without it.
     }
 
 mkYesod
@@ -53,6 +61,9 @@ mkYesod
 /api/jobs JobsR GET POST
 /api/jobs/#Int64 JobR GET
 /api/manifest.csv ManifestR GET
+/api/settings SettingsR GET
+/ HomeR GET
+/assets/*Texts AssetsR GET
 |]
 
 instance Yesod App where
@@ -61,8 +72,10 @@ instance Yesod App where
 db :: (App -> ConnectionPool) -> HandlerFor App ConnectionPool
 db f = f <$> getYesod
 
-unitJson :: Map.Map Text NarLatest -> Unit -> Value
-unitJson latest u =
+type Outputs = Map.Map Text [LatestOutput]
+
+unitJson :: Map.Map Text NarLatest -> Outputs -> Unit -> Value
+unitJson latest outs u =
     object
         [ "registry_id" .= u.registryId.text
         , "name" .= u.name
@@ -70,6 +83,7 @@ unitJson latest u =
         , "wave" .= u.wave
         , "csd_codes" .= [c.text | c <- u.csdCodes]
         , "nar" .= fmap narJson (Map.lookup u.registryId.text latest)
+        , "outputs" .= object [Key.fromText o.kind .= object ["items" .= o.items, "path" .= o.path, "recorded_at" .= o.createdAt] | o <- Map.findWithDefault [] u.registryId.text outs]
         ]
   where
     narJson n =
@@ -86,19 +100,22 @@ unitJson latest u =
 getUnitsR :: Handler Value
 getUnitsR = do
     pool <- db appPool
-    (us, latest) <- liftIO (runDb pool ((,) <$> listUnits <*> latestNar))
+    (us, latest, outs) <- liftIO (runDb pool ((,,) <$> listUnits <*> latestNar <*> latestOutputs))
     let byId = Map.fromList [(n.registryId, n) | n <- latest]
-    pure (toJSON (map (unitJson byId) us))
+    pure (toJSON (map (unitJson byId (outputsById outs)) us))
+
+outputsById :: [LatestOutput] -> Outputs
+outputsById os = Map.fromListWith (flip (<>)) [(o.registryId, [o]) | o <- os]
 
 getUnitR :: Text -> Handler Value
 getUnitR rid = do
     pool <- db appPool
-    (us, latest, box) <- liftIO (runDb pool ((,,) <$> listUnits <*> latestNar <*> unitBBox rid))
+    (us, latest, box, outs) <- liftIO (runDb pool ((,,,) <$> listUnits <*> latestNar <*> unitBBox rid <*> latestOutputs))
     case [u | u <- us, u.registryId.text == rid] of
         [] -> notFound
         u : _ -> do
             let byId = Map.fromList [(n.registryId, n) | n <- latest]
-            pure (object ["unit" .= unitJson byId u, "nar_bbox" .= fmap BBox.toList box])
+            pure (object ["unit" .= unitJson byId (outputsById outs) u, "nar_bbox" .= fmap BBox.toList box])
 
 getJobsR :: Handler Value
 getJobsR = do
@@ -128,3 +145,41 @@ getManifestR = do
     bytes <- liftIO (BS.readFile path)
     addHeader "Content-Disposition" "attachment; filename=\"manifest.csv\""
     pure (TypedContent "text/csv; charset=utf-8" (toContent bytes))
+
+getSettingsR :: Handler Value
+getSettingsR = do
+    app <- getYesod
+    pure (object ["out" .= app.appOut])
+
+getHomeR :: Handler TypedContent
+getHomeR = serveWeb ["index.html"] "text/html; charset=utf-8"
+
+-- | Hashed Vite assets; path segments are checked so nothing outside the build folder is served.
+getAssetsR :: [Text] -> Handler TypedContent
+getAssetsR parts
+    | any (\p -> T.null p || p == "." || p == ".." || T.any (`elem` ['/', '\\']) p) parts = notFound
+    | otherwise = serveWeb ("assets" : parts) (mime (lastOr "" parts))
+  where
+    lastOr d xs = case reverse xs of
+        x : _ -> x
+        [] -> d
+    mime f
+        | ".js" `T.isSuffixOf` f = "text/javascript; charset=utf-8"
+        | ".css" `T.isSuffixOf` f = "text/css; charset=utf-8"
+        | ".svg" `T.isSuffixOf` f = "image/svg+xml"
+        | ".map" `T.isSuffixOf` f = "application/json"
+        | otherwise = "application/octet-stream"
+
+serveWeb :: [Text] -> ContentType -> Handler TypedContent
+serveWeb parts ct = do
+    app <- getYesod
+    case app.appWeb of
+        Nothing -> notFound
+        Just dir -> do
+            let path = foldl (</>) dir (map T.unpack parts)
+            exists <- liftIO (doesFileExist path)
+            if not exists
+                then notFound
+                else do
+                    bytes <- liftIO (BS.readFile path)
+                    pure (TypedContent ct (toContent bytes))
