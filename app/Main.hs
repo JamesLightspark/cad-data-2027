@@ -5,11 +5,12 @@ import CadData.Db (DbError (..), runDb, setupDb, withDb)
 import CadData.Db.Conditioning (NarLatest (..), latestNar)
 import CadData.Db.Nar (recordNarRun)
 import CadData.Db.Outputs (OutputRow (..), recordOutputs)
-import CadData.Http (newHttp)
+import CadData.Http (CachedFile (..), Http, download, newHttp)
 import CadData.Db.Registry (ImportSummary (..), importUnits, listUnits)
 import CadData.Registry.Parse (readRegistryFile, selectUnits, unitDirName)
 import CadData.Registry.Types (RegistryId (..), Unit (..))
 import CadData.Source.Lidar (readNarBoxes, searchTiles, stacSearchUrl, writeLidarIndex)
+import CadData.Source.Microsoft (FootprintConfig (..), footprintZipName, msBaseUrl, msProvinceFile, runFootprints)
 import CadData.Source.Nar.Compare (compareOutputs, renderReport)
 import CadData.Source.Nar.Ingest (NarConfig (..), runNar)
 import CadData.Source.Nar.Release (FetchedRelease (..), candidateReleases, fetchLatestNar, narBaseUrl)
@@ -47,7 +48,8 @@ import Options.Applicative
     )
 import System.Environment (lookupEnv)
 import System.Exit (exitFailure)
-import System.FilePath ((</>))
+import System.Directory (createDirectoryIfMissing, createFileLink, doesFileExist, doesPathExist, getFileSize, makeAbsolute, removeFile)
+import System.FilePath (takeDirectory, (</>))
 import System.IO (hFlush, hSetEncoding, stderr, stdout, utf8)
 
 data Global = Global
@@ -77,8 +79,15 @@ data LidarOpts = LidarOpts
     , stac :: Text
     }
 
+data FootprintOpts = FootprintOpts
+    { fpOut :: FilePath
+    , fpUnits :: Maybe Text
+    , fpProvs :: Maybe Text
+    }
+
 data Command
     = Nar NarOpts
+    | Footprints FootprintOpts
     | Lidar LidarOpts
     | NarCompare CompareOpts
     | DbSetup
@@ -95,6 +104,7 @@ main = do
     case cmd of
         Nar o -> runNarCommand g' o
         Lidar o -> runLidarCommand g' o
+        Footprints o -> runFootprintsCommand g' o
         NarCompare o -> runCompareCommand g' o
         DbSetup -> withPool g' $ \pool -> setupDb pool >>= \applied -> logMsg ("database ready; " <> tshow (length applied) <> " migration statements applied")
         RegistryImport -> registryImport g'
@@ -111,6 +121,7 @@ commands :: Parser Command
 commands =
     hsubparser
         ( command "nar" (info (Nar <$> narOpts) (progDesc "Addresses per registry unit from the NAR (newest release downloaded unless --zip); recorded in the database when one is given"))
+ <> command "footprints" (info (Footprints <$> footprintOpts) (progDesc "Microsoft building footprints per unit (fallback source), clipped to the NAR bounding boxes in --out"))
             <> command "lidar" (info (Lidar <$> lidarOpts) (progDesc "HRDEM LiDAR tile index per unit from the STAC API, using the NAR bounding boxes in --out"))
             <> command "nar-compare" (info (NarCompare <$> compareOpts) (progDesc "Exit test: compare two NAR output folders unit by unit"))
             <> command "db" (info (hsubparser (command "setup" (info (pure DbSetup) (progDesc "Create schema cad, migrate owned tables, create SQL functions")))) (progDesc "Database"))
@@ -132,6 +143,13 @@ narOpts =
         <$> optional (strOption (long "zip" <> metavar "PATH" <> help "Local NAR release zip; default: download the newest release into <out>/raw"))
         <*> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder (default ./cad2027)")
         <*> optional (strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs (default: all)"))
+        <*> optional (strOption (long "prov" <> metavar "ON,QC" <> help "Provinces (default: those of the selected units)"))
+
+footprintOpts :: Parser FootprintOpts
+footprintOpts =
+    FootprintOpts
+        <$> strOption (long "out" <> metavar "DIR" <> value "./cad2027" <> help "Output folder with nar_stats.json (default ./cad2027)")
+        <*> optional (strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs (default: every unit with a NAR bounding box)"))
         <*> optional (strOption (long "prov" <> metavar "ON,QC" <> help "Provinces (default: those of the selected units)"))
 
 lidarOpts :: Parser LidarOpts
@@ -224,6 +242,60 @@ runLidarCommand g o = do
             rec <- runDb pool (recordOutputs started finished "lidar" "hrdem" (T.pack (show (utctDay finished))) rows)
             either (\m -> die' ("not recorded; run `cad-cli registry import` first; missing " <> T.intercalate "," m)) (const (logMsg "run recorded in the database")) rec
     if length done == length units then pure () else exitFailure
+
+runFootprintsCommand :: Global -> FootprintOpts -> IO ()
+runFootprintsCommand g o = do
+    boxes <- readNarBoxes o.fpOut >>= either (\e -> die' ("footprints: " <> e)) pure
+    allUnits <- loadUnits g o.fpUnits
+    let withBox = [(u, b) | u <- allUnits, Just b <- [Map.lookup u.registryId.text boxes]]
+        provs = maybe (uniq [u.prov | (u, _) <- withBox]) splitIds o.fpProvs
+    started <- getCurrentTime
+    http <- newHttp g.cache
+    done <- fmap concat . mapM
+        ( \pv -> case msProvinceFile pv of
+            Nothing -> logMsg ("footprints: no Microsoft file for " <> pv) >> pure []
+            Just stem -> do
+                zipPath <- localOrDownload http (o.fpOut </> "raw" </> T.unpack (footprintZipName stem)) (msBaseUrl <> stem <> ".zip")
+                let pu = [(u, b) | (u, b) <- withBox, u.prov == pv]
+                r <- runFootprints FootprintConfig{outDir = o.fpOut, province = pv, zipPath, units = pu, logLine = logMsg}
+                case r of
+                    Left e -> die' ("footprints " <> pv <> ": " <> tshow e)
+                    Right counts -> pure [(u, Map.findWithDefault 0 u.registryId counts) | (u, _) <- pu]
+        )
+        $ provs
+    case g.database of
+        Nothing -> pure ()
+        Just _ -> withPool g $ \pool -> do
+            finished <- getCurrentTime
+            _ <- setupDb pool
+            let rows = [OutputRow{unit = u, kind = "footprints_microsoft", path = T.pack (o.fpOut </> "units" </> unitDirName u </> "footprints_microsoft.geojsonl"), items = n} | (u, n) <- done]
+            rec <- runDb pool (recordOutputs started finished "footprints" "microsoft" "canadian-buildings-v2" rows)
+            either (\m -> die' ("not recorded; run `cad-cli registry import` first; missing " <> T.intercalate "," m)) (const (logMsg "run recorded in the database")) rec
+  where
+    uniq = Map.keys . Map.fromList . map (\x -> (x, ()))
+
+{- | A file already at the local path (as the prototype leaves it) wins; otherwise
+download through the cache and link it there.
+-}
+localOrDownload :: Http -> FilePath -> Text -> IO FilePath
+localOrDownload http local url = do
+    have <- doesFileExist local
+    size <- if have then getFileSize local else pure 0
+    if size > 0
+        then logMsg ("using " <> T.pack local) >> pure local
+        else do
+            logMsg ("downloading " <> url)
+            r <- download http url
+            case r of
+                Left e -> die' ("download: " <> tshow e)
+                Right f -> do
+                    createDirectoryIfMissing True (takeDirectory local)
+                    whenM (doesPathExist local) (removeFile local)
+                    target <- makeAbsolute f.path
+                    createFileLink target local
+                    pure local
+  where
+    whenM c a = c >>= \b -> if b then a else pure ()
 
 runCompareCommand :: Global -> CompareOpts -> IO ()
 runCompareCommand g o = do

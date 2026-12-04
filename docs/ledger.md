@@ -11,9 +11,18 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | 1. Pure core | Mostly done (registry, NAR rows, bbox) | As above |
 | 2. Persistence | Done | GHC 9.4 build; integration tests against PostgreSQL 16 |
 | 3. Network sources | Done except EnerGuide | GHC 9.4 build; mock-server tests; real hosts blocked from the sandbox |
-| 4. Footprints (GDAL FFI) | Not started | |
+| 4. Footprints (GDAL FFI) | Microsoft fallback done (pure Haskell); ODB via GDAL next | Synthetic parity with the prototype |
 | 5. Jobs, server, CLI | Not started | |
 | 6. Status client | Not started | |
+
+## 2026-12-03 (later): Microsoft footprints (tranche 4, first part)
+
+Done:
+- `CadData.Source.Microsoft` and `cad-cli footprints --out DIR [--units] [--prov]`: the prototype's footprints step in Haskell, reading each province's zip with `CadData.Archive.Zip` (no GDAL needed for this source). Lines are stripped of whitespace and trailing commas, parsed with aeson, and assigned to every unit whose NAR box, padded by 0.005 degrees, contains the vertex mean. Each unit always gets a file. `<out>/raw/MS_<Name>.zip` is used when present (as the prototype leaves it); otherwise it is downloaded through the cache and linked there. Counts are merged into `footprint_stats.json`, including zeros (the prototype writes only units with matches). With a database, the run is recorded (`footprints_microsoft`, source `microsoft`, release `canadian-buildings-v2`).
+- Parity on synthetic data: a 1.5M-feature Ontario file in Microsoft's one-feature-per-line layout. For five units the per-unit files are byte-identical to the prototype's (1.21M assignments), and the stats are equal. Memory stays flat (0.7 MB maximum residency); 13 s against the prototype's 8 s, because aeson parses each line in full.
+- 51 tests pass.
+
+Next in tranche 4: ODB v3 via the GDAL FFI. It needs the ODB v3 province GeoPackage URLs confirmed, plus PostGIS (`cad.footprint`).
 
 ## 2026-12-03 (later): tranche 3, network sources
 

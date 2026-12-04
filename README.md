@@ -27,6 +27,9 @@ scripts/gocompat.sh   # fallback build on Ubuntu's GHC 9.4 (no Stackage needed)
 # per-province runs merge into nar_stats.json
 stack exec -- cad-cli nar --out data/cad2027 --units R001,R002 [--prov AB,ON] [--zip raw/NAR_202606.zip]
 
+# Microsoft building footprints per unit (fallback source; uses the NAR bounding boxes)
+stack exec -- cad-cli footprints --out data/cad2027 --units R001,R002
+
 # HRDEM LiDAR tile index per unit (uses the NAR bounding boxes)
 stack exec -- cad-cli lidar --out data/cad2027 --units R001,R002
 

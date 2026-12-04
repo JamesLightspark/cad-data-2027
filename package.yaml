@@ -67,6 +67,7 @@ executables:
     - bytestring
     - cad-data
     - containers
+    - directory
     - filepath
     - optparse-applicative
     - persistent
