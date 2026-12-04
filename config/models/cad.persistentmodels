@@ -1,0 +1,74 @@
+-- Owned tables, in the PostgreSQL schema "cad". Migrated by CadData.Db.Migrate.
+-- Foreign tables (HomeDat, DigitalAudit) are never declared here.
+
+-- A registry unit: a municipality or region (config/units.csv).
+Unit sql=unit
+    registryId Text
+    name Text
+    prov Text
+    wave Text
+    updatedAt UTCTime
+    UniqueRegistryId registryId
+    deriving Show Eq
+
+-- Census subdivisions of a unit, in registry order.
+UnitCsd sql=unit_csd
+    unit UnitId OnDeleteCascade
+    csdCode Text
+    position Int
+    UniqueUnitCsd unit csdCode
+    deriving Show Eq
+
+-- One release of an input source (code: nar, odb, microsoft, hrdem, energuide).
+Source sql=source
+    code Text
+    release Text
+    firstSeenAt UTCTime
+    UniqueSourceRelease code release
+    deriving Show Eq
+
+-- One invocation of a cad-cli command or job.
+Run sql=run
+    command Text
+    startedAt UTCTime
+    finishedAt UTCTime Maybe
+    status Text
+    detail Text Maybe
+    deriving Show Eq
+
+-- A file written for a unit by a run (kind: addresses_nar, footprints, lidar_index, ...).
+UnitOutput sql=unit_output
+    unit UnitId OnDeleteCascade
+    source SourceId
+    run RunId OnDeleteCascade
+    kind Text
+    path Text
+    items Int
+    createdAt UTCTime
+    deriving Show Eq
+
+-- NAR statistics for an addresses_nar output (same keys as nar_stats.json).
+NarUnitStats sql=nar_unit_stats
+    output UnitOutputId OnDeleteCascade
+    residential Int
+    noCoords Int
+    locations Int
+    residentialLocations Int
+    minLon Double Maybe
+    minLat Double Maybe
+    maxLon Double Maybe
+    maxLat Double Maybe
+    UniqueNarOutput output
+    deriving Show Eq
+
+-- Durable job queue (tranche 5).
+Job sql=job
+    kind Text
+    payload Text
+    status Text
+    attempts Int
+    createdAt UTCTime
+    startedAt UTCTime Maybe
+    finishedAt UTCTime Maybe
+    lastError Text Maybe
+    deriving Show Eq

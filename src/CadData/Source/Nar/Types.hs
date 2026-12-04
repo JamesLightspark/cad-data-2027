@@ -9,6 +9,7 @@ module CadData.Source.Nar.Types
     ) where
 
 import CadData.Archive.Zip (ZipError)
+import CadData.Geo.BBox (BBox)
 import CadData.Registry.Types (RegistryId)
 import Data.ByteString.Short (ShortByteString)
 import Data.Map.Strict (Map)
@@ -54,6 +55,8 @@ emptyStats = UnitStats{addresses = 0, residential = 0, noCoords = 0, locations =
 data NarSummary = NarSummary
     { release :: !Text
     , perUnit :: !(Map RegistryId UnitStats)
+    , perUnitBox :: !(Map RegistryId BBox)
+    -- ^ Bounding box of each unit's addresses with coordinates.
     , locationsKept :: !Int
     -- ^ Target-CSD locations held in memory after pass 1.
     , addressRowsRead :: !Int

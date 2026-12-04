@@ -158,6 +158,7 @@ passAddresses cfg locs entries = do
                         NarSummary
                             { release = T.pack (takeBaseName cfg.zipPath)
                             , perUnit = Map.fromList [(unitAt i, s) | (i, s) <- IntMap.toList acc.stats]
+                            , perUnitBox = Map.fromList [(unitAt i, b) | (i, b) <- IntMap.toList acc.boxes]
                             , locationsKept = Map.size locs
                             , addressRowsRead = acc.rowsRead
                             }

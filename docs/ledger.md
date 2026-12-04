@@ -9,11 +9,26 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | 0. Scaffold | Done | GHC 9.4 compatibility build only (see 3 Dec); GHC 9.12 build pending |
 | Priority: NAR address loader | Built; real-data exit test pending | GHC 9.4 build, 37 tests, synthetic Ontario-scale parity with the prototype |
 | 1. Pure core | Mostly done (registry, NAR rows, bbox) | As above |
-| 2. Persistence | Not started | |
+| 2. Persistence | Done | GHC 9.4 build; integration tests against PostgreSQL 16 |
 | 3. Network sources | Not started | |
 | 4. Footprints (GDAL FFI) | Not started | |
 | 5. Jobs, server, CLI | Not started | |
 | 6. Status client | Not started | |
+
+## 2026-12-03 (later): tranche 2, persistence
+
+Done:
+- `config/models/cad.persistentmodels`: owned tables `unit`, `unit_csd`, `source`, `run`, `unit_output`, `nar_unit_stats`, `job` in schema `cad` (no foreign tables yet). `CadData.Db.Models` turns `FieldSelectors` back on for Persistent's generated code.
+- `CadData.Db`: pool (`withDb`, exceptions to `DbError`, async rethrown); `runDb` sets `search_path` to `cad, public` per transaction; `setupDb` creates the schema, migrates and conditions (idempotent).
+- `CadData.Db.Conditioning`: versioned SQL functions `cad.cad_latest_nar_v1()` and `cad.cad_unit_bbox_v1(text)` (create-or-replace at startup), with typed wrappers `latestNar` and `unitBBox`.
+- `CadData.Db.Registry` (`importUnits` upsert with CSD lists replaced, `listUnits`) and `CadData.Db.Nar` (`recordNarRun`: source release, run, per-unit output and stats; refuses units not imported).
+- `cad-cli` gains global `--database` (default `$CAD_DATABASE_URL`) and `--registry`, plus `db setup`, `registry import`, `registry list`. `nar` records the run when a database is given.
+- `test/CadData/DbSpec.hs`: runs only when `CAD_TEST_DATABASE_URL` is set (drops schema `cad`). Passed against local PostgreSQL 16.
+- Fixed: CLI output and the compare report are always UTF-8 (unit names like Québec City and Lévis broke under a C locale).
+
+Checked end to end: `db setup`, `registry import` (369 units, 574 CSDs; a second import updates all 369 and inserts none), `nar` on the synthetic zip recording to the database, `registry list` showing the NAR counts per unit, `cad_unit_bbox_v1('R002')`.
+
+Open question 1 (where PostgreSQL runs) still decides where `CAD_DATABASE_URL` points for real runs. Any PostgreSQL 14+ will do; PostGIS is not needed until tranche 4.
 
 ## 2026-12-03: NAR address loader built and verified on synthetic data
 

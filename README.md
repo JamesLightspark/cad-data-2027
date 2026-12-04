@@ -2,7 +2,7 @@
 
 Canada-wide address, building footprint, LiDAR and EnerGuide data gathering for HomeIQ, written in Haskell (GHC 9.12, Stack, Yesod, Persistent on PostgreSQL).
 
-Status: NAR address loader built and verified on synthetic data; the real-data exit test is next. See [docs/ledger.md](docs/ledger.md).
+Status: NAR address loader (verified on synthetic data; real-data exit test next) and the PostgreSQL registry/run store. See [docs/ledger.md](docs/ledger.md).
 
 - [Proposal](docs/proposal.md): what this builds and why
 - [Implementation plan](docs/implementation-plan.md): tranches in build order
@@ -25,6 +25,12 @@ scripts/gocompat.sh   # fallback build on Ubuntu's GHC 9.4 (no Stackage needed)
 ```sh
 # Addresses per unit from a local NAR release (per-province runs merge into nar_stats.json)
 stack exec -- cad-cli nar --zip raw/NAR_202606.zip --out data/cad2027 --units R001,R002 [--prov AB,ON]
+
+# Database (PostgreSQL; schema "cad"): registry and run history
+export CAD_DATABASE_URL="host=localhost dbname=cad user=cad"
+stack exec -- cad-cli db setup
+stack exec -- cad-cli registry import          # config/units.csv
+stack exec -- cad-cli registry list            # units with their latest NAR counts
 
 # Compare two output folders unit by unit (exit test)
 stack exec -- cad-cli nar-compare --ours data/cad2027 --theirs ~/Projects/cad-data-2027/cad2027 --units R001,R002

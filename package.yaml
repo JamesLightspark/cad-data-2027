@@ -5,6 +5,7 @@ license: AllRightsReserved
 build-type: Simple
 extra-source-files:
 - README.md
+- config/models/cad.persistentmodels
 - config/units.csv
 
 language: GHC2024
@@ -43,8 +44,12 @@ library:
   - directory
   - filepath
   - megaparsec
+  - monad-logger
+  - persistent
+  - persistent-postgresql
   - scientific
   - text
+  - time
   - zlib
 
 executables:
@@ -54,9 +59,12 @@ executables:
     ghc-options:
     - -rtsopts
     dependencies:
+    - bytestring
     - cad-data
+    - containers
     - filepath
     - optparse-applicative
+    - persistent
     - text
     - time
 
@@ -77,6 +85,8 @@ tests:
     - hedgehog
     - hspec
     - hspec-hedgehog
+    - persistent
     - temporary
     - text
+    - time
     - zlib
