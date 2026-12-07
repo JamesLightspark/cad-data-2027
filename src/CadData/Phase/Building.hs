@@ -26,15 +26,18 @@ import CadData.Geo.Lambert (GeoPoint (..), LambertPoint (..), toStatCanLambert)
 import CadData.Geo.Polygon (Building (..), Pt (..), buildingArea, buildingFromRings, contains, distanceTo)
 import CadData.Registry.Parse (unitDirName)
 import CadData.Registry.Types (RegistryId (..), Unit (..))
-import CadData.Source.Nar.Row (csvLine, csvRecords, field, headerIndex, parseDouble)
+import CadData.Source.Nar.Row (Header, csvLine, csvRecords, field, headerIndex, parseDouble)
 import Control.Exception (IOException, try)
+import Control.Monad (foldM)
 import Data.Aeson (Value (..), decodeStrict')
 import Data.Aeson.KeyMap qualified as KM
+import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Builder (Builder, hPutBuilder)
+import Data.ByteString.Builder (hPutBuilder)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.ByteString.Short qualified as SBS
 import Data.Foldable (toList)
 import Data.IntMap.Strict qualified as IM
 import Data.Map.Strict qualified as Map
@@ -118,6 +121,7 @@ matchUnit cfg u = do
     let dir = cfg.outDir </> "units" </> unitDirName u
         odb = dir </> "footprints_odb.geojsonl"
         ms = dir </> "footprints_microsoft.geojsonl"
+        addrPath = dir </> "addresses_nar.csv"
     hasOdb <- nonEmpty odb
     hasMs <- nonEmpty ms
     let source
@@ -128,77 +132,91 @@ matchUnit cfg u = do
         Nothing -> pure (Left (u.registryId.text <> ": no footprints (run cad-cli odb or footprints first)"))
         Just (srcName, srcPath) -> do
             bsE <- loadFootprints (srcName <> "-") srcPath
-            addrE <- try (BL.readFile (dir </> "addresses_nar.csv"))
-            case (bsE, addrE) of
-                (Left e, _) -> pure (Left (u.registryId.text <> ": " <> e))
-                (_, Left (e :: IOException)) -> pure (Left (u.registryId.text <> ": " <> T.pack (show e)))
-                (Right bs, Right addrBody) -> do
-                    let stats = run srcName bs addrBody
-                    withBinaryFile (dir </> "matched_addresses.csv") WriteMode $ \h -> hPutBuilder h (fst stats)
-                    pure (Right (snd stats))
+            case bsE of
+                Left e -> pure (Left (u.registryId.text <> ": " <> e))
+                Right bs -> do
+                    r <- try (streamMatch cfg srcName bs addrPath (dir </> "matched_addresses.csv"))
+                    pure $ case r of
+                        Left (e :: IOException) -> Left (u.registryId.text <> ": " <> T.pack (show e))
+                        Right st -> Right st
   where
     nonEmpty p = do
         e <- doesFileExist p
         if e then (> 0) . BS.length <$> BS.readFile p else pure False
-    run srcName bs body =
-        let grid = boxGrid 50 [(i, (b.minX, b.minY, b.maxX, b.maxY)) | (i, b) <- zip [0 ..] (V.toList bs)]
-            rows = case csvRecords body of
-                hdr : rs -> let h = headerIndex hdr in map (parseRow h) rs
-                [] -> []
-            -- One search per distinct location; apartments share their building's point.
-            locMatches =
-                Map.fromList
-                    [ (loc, search p)
-                    | (_, loc, Just p, _, _) <- rows
-                    ]
-            -- The two nearest footprints are tagged out to the search radius; only those within the limit are matches.
-            searchRadius = max 200 cfg.maxDistance
-            search p = nearest grid 2 searchRadius (\i -> maybe (1 / 0) (`distanceTo` p) (bs V.!? i)) p
-            isMatch d = d <= cfg.maxDistance
-            perBuilding = IM.fromListWith (+) [(i, 1 :: Int) | (_, loc, Just _, _, _) <- rows, Just ((i, d) : _) <- [Map.lookup loc locMatches], isMatch d]
-            line (addr, loc, mp, la, lo) = case mp of
-                Nothing -> (csvLine [addr, loc, la, lo, "", "", "", "", "", "", "", "", "", "no_coords"], "no_coords")
-                Just p -> case Map.findWithDefault [] loc locMatches of
-                    [] -> (csvLine [addr, loc, la, lo, m p.x, m p.y, "", "", "", "", "", "", "", "none"], "none")
-                    (i, d) : rest ->
-                        let b = bs V.!? i
-                            status
-                                | isIn = "inside"
-                                | isMatch d = "near"
-                                | otherwise = "none"
-                            isIn = maybe False (`contains` p) b
-                            second = case rest of
-                                (j, d2) : _ -> [maybe "" (encodeUtf8 . (.buildingId)) (bs V.!? j), m d2]
-                                [] -> ["", ""]
-                         in ( csvLine
-                                ( [addr, loc, la, lo, m p.x, m p.y, maybe "" (encodeUtf8 . (.buildingId)) b, if isIn then "1" else "0", m d, maybe "" (m . buildingArea) b]
-                                    <> second
-                                    <> [BC.pack (show (IM.findWithDefault 0 i perBuilding)), encodeUtf8 status]
-                                )
-                            , status
-                            )
-            outLines = map line rows
-            header = csvLine ["ADDR_GUID", "LOC_GUID", "LATITUDE", "LONGITUDE", "X_3347", "Y_3347", "BUILDING_ID", "INSIDE", "DIST_M", "BUILDING_AREA_M2", "BUILDING2_ID", "DIST2_M", "ADDRESSES_ON_BUILDING", "MATCH"]
-            count k = length [() | (_, s) <- outLines, s == (k :: Text)]
-            st =
-                MatchStats
-                    { addresses = length rows
-                    , inside = count "inside"
-                    , near = count "near"
-                    , unmatched = count "none"
-                    , noCoords = count "no_coords"
-                    , buildingsMatched = IM.size perBuilding
-                    , footprints = V.length bs
-                    , footprintSource = srcName
-                    }
-         in (header <> foldMap fst outLines, st) :: (Builder, MatchStats)
-    parseRow h r =
-        let la = field h "BG_LATITUDE" r
-            lo = field h "BG_LONGITUDE" r
-            p = do
-                lat <- parseDouble la
-                lon <- parseDouble lo
-                either (const Nothing) (\q -> Just Pt{x = q.x, y = q.y}) (toStatCanLambert GeoPoint{lat, lon})
-         in (field h "ADDR_GUID" r, field h "LOC_GUID" r, p, la, lo)
-    m v = BC.pack (printf "%.2f" (v :: Double))
 
+{- | Three lazy passes over the address file, so memory holds only the
+footprints and one entry per distinct location: (1) locations to points,
+(2) nearest footprints per location and addresses per building, (3) rows
+written straight to the output.
+-}
+streamMatch :: MatchConfig -> Text -> V.Vector Building -> FilePath -> FilePath -> IO MatchStats
+streamMatch cfg srcName bs addrPath outPath = do
+    locPts <- withRows Map.empty $ \h m row -> case point h row of
+        Just p -> Map.insert (SBS.toShort (field h "LOC_GUID" row)) p m
+        Nothing -> m
+    let grid = boxGrid 50 [(i, (b.minX, b.minY, b.maxX, b.maxY)) | (i, b) <- zip [0 ..] (V.toList bs)]
+        -- The two nearest footprints are tagged out to the search radius; only those within the limit are matches.
+        searchRadius = max 200 cfg.maxDistance
+        isMatch d = d <= cfg.maxDistance
+        found = Map.map (\p -> forceList (nearest grid 2 searchRadius (\i -> maybe (1 / 0) (`distanceTo` p) (bs V.!? i)) p)) locPts
+    perBuilding <- withRows IM.empty $ \h m row -> case Map.lookup (SBS.toShort (field h "LOC_GUID" row)) found of
+        Just ((i, d) : _) | isMatch d && hasPoint h row -> IM.insertWith (+) i (1 :: Int) m
+        _ -> m
+    counts <- withBinaryFile outPath WriteMode $ \out -> do
+        hPutBuilder out (csvLine ["ADDR_GUID", "LOC_GUID", "LATITUDE", "LONGITUDE", "X_3347", "Y_3347", "BUILDING_ID", "INSIDE", "DIST_M", "BUILDING_AREA_M2", "BUILDING2_ID", "DIST2_M", "ADDRESSES_ON_BUILDING", "MATCH"])
+        withRowsIO Map.empty $ \h m row -> do
+            let addr = field h "ADDR_GUID" row
+                loc = field h "LOC_GUID" row
+                la = field h "BG_LATITUDE" row
+                lo = field h "BG_LONGITUDE" row
+                (line, status) = case point h row of
+                    Nothing -> (csvLine [addr, loc, la, lo, "", "", "", "", "", "", "", "", "", "no_coords"], "no_coords")
+                    Just p -> case Map.findWithDefault [] (SBS.toShort loc) found of
+                        [] -> (csvLine [addr, loc, la, lo, m2 p.x, m2 p.y, "", "", "", "", "", "", "", "none"], "none")
+                        (i, d) : rest ->
+                            let b = bs V.!? i
+                                isIn = maybe False (`contains` p) b
+                                st
+                                    | isIn = "inside"
+                                    | isMatch d = "near"
+                                    | otherwise = "none"
+                                second = case rest of
+                                    (j, d2) : _ -> [maybe "" (encodeUtf8 . (.buildingId)) (bs V.!? j), m2 d2]
+                                    [] -> ["", ""]
+                             in ( csvLine
+                                    ( [addr, loc, la, lo, m2 p.x, m2 p.y, maybe "" (encodeUtf8 . (.buildingId)) b, if isIn then "1" else "0", m2 d, maybe "" (m2 . buildingArea) b]
+                                        <> second
+                                        <> [BC.pack (show (IM.findWithDefault 0 i perBuilding)), encodeUtf8 st]
+                                    )
+                                , st
+                                )
+            hPutBuilder out line
+            pure $! Map.insertWith (+) (status :: Text) (1 :: Int) m
+    let c k = Map.findWithDefault 0 k counts
+    pure
+        MatchStats
+            { addresses = sum (Map.elems counts)
+            , inside = c "inside"
+            , near = c "near"
+            , unmatched = c "none"
+            , noCoords = c "no_coords"
+            , buildingsMatched = IM.size perBuilding
+            , footprints = V.length bs
+            , footprintSource = srcName
+            }
+  where
+    withRows :: a -> (Header -> a -> [ByteString] -> a) -> IO a
+    withRows z f = withRowsIO z (\h a row -> pure $! f h a row)
+    withRowsIO :: a -> (Header -> a -> [ByteString] -> IO a) -> IO a
+    withRowsIO z f = do
+        body <- BL.readFile addrPath
+        case csvRecords body of
+            [] -> pure z
+            hdr : rows -> let h = headerIndex hdr in foldM (f h) z rows
+    point h row = do
+        lat <- parseDouble (field h "BG_LATITUDE" row)
+        lon <- parseDouble (field h "BG_LONGITUDE" row)
+        either (const Nothing) (\q -> Just Pt{x = q.x, y = q.y}) (toStatCanLambert GeoPoint{lat, lon})
+    hasPoint h row = point h row /= Nothing
+    forceList xs = foldr seq () xs `seq` xs
+    m2 v = BC.pack (printf "%.2f" (v :: Double))
