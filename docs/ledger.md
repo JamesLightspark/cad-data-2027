@@ -41,6 +41,9 @@ Not verified: real data (Mac not connected; StatCan, NRCan and open.canada.ca bl
 
 Later the same night:
 - `cad-cli pipeline --out DIR --units ... [--zip NAR.zip]`: every data step in order (nar, locations, odb, footprints only where ODB found nothing, match, lidar-blocks, lidar, energuide, manifest). NAR must succeed; any later failure is logged and the pipeline continues; the summary lists each step's result. Synthetic run for Toronto and Ottawa: 2 min 36 s, ODB and the HRDEM STAC search failed on the sandbox's network block as expected, everything else completed.
+- `match` rewritten as three lazy passes over the address file (locations, then nearest footprints and addresses per building, then rows streamed out): byte-identical output, maximum residency 441 MB for synthetic Toronto (was about 1.5 GB for two units).
+- `locations`, `match`, `lidar-blocks` and `energuide` now record their runs in the database (`unit_output` kinds `address_locations`, `matched_addresses`, `lidar_block_coverage`, `training_audits`); the status page shows Matched, In LiDAR blocks and Training audits per unit, and its queue buttons run All steps, Match or Audits.
+- Fixed: `lidar-blocks` read its tracking file lazily and then rewrote it, so a second run failed ("resource busy"); now read strictly, with a regression test. `runStep` catches file errors, so a failing step can no longer stop the pipeline. 72 tests pass.
 - `manifest.csv` gains eight columns after the prototype's eleven: ODB footprints, median address spacing, addresses matched and %, locations in LiDAR blocks and %, EnerGuide training audits, and "Data complete (P1-P7)" (addresses, matches, LiDAR coverage and audits all present).
 
 ## 2026-12-03 (later): tranche 6, status page

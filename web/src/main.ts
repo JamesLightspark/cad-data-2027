@@ -40,7 +40,7 @@ interface Job {
   request: { units?: string[] | null } | null;
 }
 
-type Step = "nar" | "odb" | "footprints" | "lidar" | "manifest";
+type Step = "nar" | "locations" | "odb" | "footprints" | "match" | "lidar-blocks" | "lidar" | "energuide" | "manifest" | "pipeline";
 
 const state: { units: UnitRow[]; jobs: Job[]; out: string; loaded: boolean } = {
   units: [],
@@ -90,7 +90,7 @@ function hasFootprints(u: UnitRow): boolean {
 }
 
 function isMissing(u: UnitRow): boolean {
-  return !u.nar || !hasFootprints(u) || u.outputs["lidar_index"] === undefined;
+  return !u.nar || !hasFootprints(u) || u.outputs["matched_addresses"] === undefined || u.outputs["lidar_block_coverage"] === undefined || u.outputs["training_audits"] === undefined;
 }
 
 function filtered(): UnitRow[] {
@@ -125,7 +125,9 @@ function renderTiles(): void {
     tile("Registry units", total),
     tile("With NAR addresses", nar, total),
     tile("With footprints", fp, total),
-    tile("With LiDAR coverage", lidar, total),
+    tile("With HRDEM tiles", lidar, total),
+    tile("Matched to footprints", state.units.filter((u) => (u.outputs["matched_addresses"]?.items ?? 0) > 0).length, total),
+    tile("With training audits", state.units.filter((u) => (u.outputs["training_audits"]?.items ?? 0) > 0).length, total),
     tile("Jobs queued or running", active),
     tile("Failed jobs (recent)", failed),
   );
@@ -168,12 +170,15 @@ function renderRows(): void {
         countCell(u.nar?.buildings),
         countCell(u.outputs["footprints_odb"]?.items),
         countCell(u.outputs["footprints_microsoft"]?.items),
+        countCell(u.outputs["matched_addresses"]?.items),
         countCell(u.outputs["lidar_index"]?.items),
-        el("td", {}, [el("div", { className: "queue" }, [btn("nar", "NAR", false), btn("odb", "ODB", false), btn("lidar", "LiDAR", true)])]),
+        countCell(u.outputs["lidar_block_coverage"]?.items),
+        countCell(u.outputs["training_audits"]?.items),
+        el("td", {}, [el("div", { className: "queue" }, [btn("pipeline", "All steps", false), btn("match", "Match", true), btn("energuide", "Audits", true)])]),
       ]);
     }),
   );
-  if (rows.length === 0) byId("rows").replaceChildren(el("tr", {}, [el("td", { colSpan: 10, className: "empty", textContent: state.loaded ? "No units match." : "Loading…" })]));
+  if (rows.length === 0) byId("rows").replaceChildren(el("tr", {}, [el("td", { colSpan: 13, className: "empty", textContent: state.loaded ? "No units match." : "Loading…" })]));
 }
 
 function renderJobs(): void {

@@ -32,6 +32,7 @@ import CadData.Source.Nar.Release (FetchedRelease (..), candidateReleases, fetch
 import CadData.Source.Nar.Types (NarSummary (..), UnitStats (..))
 import CadData.Source.Odb (OdbConfig (..), odbBaseUrl, odbFiles, runOdb)
 import CadData.Stats (mergeUnitStats)
+import Control.Exception (IOException, try)
 import Control.Monad (foldM, forM, forM_, unless, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE, withExceptT)
@@ -126,7 +127,15 @@ type Step = ExceptT Text IO
 
 -- | Run one step; the summary is one line for logs, job records and API answers.
 runStep :: Env -> StepRequest -> IO (Either Text Text)
-runStep env r = runExceptT $ case r.step of
+runStep env r = do
+    -- A file error inside a step fails that step, never the caller (the pipeline continues).
+    res <- try (runStep' env r)
+    pure $ case res of
+        Left (e :: IOException) -> Left (kindName r.step <> ": " <> T.pack (show e))
+        Right v -> v
+
+runStep' :: Env -> StepRequest -> IO (Either Text Text)
+runStep' env r = runExceptT $ case r.step of
     StepNar -> narStep env r
     StepOdb -> odbStep env r
     StepFootprints -> footprintsStep env r
@@ -252,13 +261,16 @@ perUnit env r statsFile act toStat = do
 
 locationsStep :: Env -> StepRequest -> Step Text
 locationsStep env r = do
+    started <- liftIO getCurrentTime
     done <- perUnit env r "address_stats.json" (locationStats r.out) $ \u s ->
         (u.registryId.text, object ["locations" .= s.locations, "median_spacing_m" .= s.medianSpacing, "isolated" .= s.isolated])
+    recordRows env started "locations" "nar" "derived" [OutputRow{unit = u, kind = "address_locations", path = unitFile r u "address_location_stats.csv", items = s.locations} | (u, s) <- done]
     pure ("locations: " <> tshow (length done) <> " units, " <> tshow (sum [s.locations | (_, s) <- done]) <> " locations")
 
 matchStep :: Env -> StepRequest -> Step Text
 matchStep env r = do
     let cfg = MatchConfig{outDir = r.out, maxDistance = fromMaybe 30 r.maxDistanceM}
+    started <- liftIO getCurrentTime
     done <- perUnit env r "match_stats.json" (matchUnit cfg) $ \u s ->
         ( u.registryId.text
         , object
@@ -272,6 +284,7 @@ matchStep env r = do
             , "footprint_source" .= s.footprintSource
             ]
         )
+    recordRows env started "match" "nar" "derived" [OutputRow{unit = u, kind = "matched_addresses", path = unitFile r u "matched_addresses.csv", items = s.inside + s.near} | (u, s) <- done]
     forM_ done $ \(u, s) -> liftIO (env.logLine ("match " <> u.registryId.text <> " " <> u.name <> ": " <> tshow s.inside <> " inside, " <> tshow s.near <> " near, " <> tshow s.unmatched <> " unmatched of " <> tshow s.addresses <> " (" <> s.footprintSource <> ")"))
     pure ("match: " <> tshow (length done) <> " units, " <> tshow (sum [s.inside + s.near | (_, s) <- done]) <> " of " <> tshow (sum [s.addresses | (_, s) <- done]) <> " addresses matched")
 
@@ -294,8 +307,10 @@ lidarBlocksStep env r = do
             existing
             us
     liftIO (createDirectoryIfMissing True r.out >> writeBlocks tracking final)
+    started <- liftIO getCurrentTime
     done <- perUnit env r "lidar_block_stats.json" (matchBlocks r.out final) $ \u (n, c) ->
         (u.registryId.text, object ["locations" .= n, "covered" .= c])
+    recordRows env started "lidar-blocks" "nar" "derived" [OutputRow{unit = u, kind = "lidar_block_coverage", path = unitFile r u "address_lidar_blocks.csv", items = c} | (u, (_, c)) <- done]
     pure ("lidar-blocks: " <> tshow (length final - length existing) <> " new blocks (" <> tshow (length final) <> " in " <> T.pack tracking <> "), " <> tshow (sum [c | (_, (_, c)) <- done]) <> " of " <> tshow (sum [n | (_, (n, _)) <- done]) <> " locations covered")
 
 energuideStep :: Env -> StepRequest -> Step Text
@@ -319,6 +334,8 @@ energuideStep env r = do
               )
             | (u, s) <- results
             ]
+    finished <- liftIO getCurrentTime
+    recordRows env finished "energuide" "energuide" "open-data" [OutputRow{unit = u, kind = "training_audits", path = unitFile r u "training_audits_fsa.csv", items = s.auditsGathered} | (u, s) <- results]
     forM_ results $ \(u, s) -> liftIO (env.logLine ("energuide " <> u.registryId.text <> " " <> u.name <> ": " <> tshow s.auditsGathered <> " audits from " <> tshow s.selectedFsas <> " FSAs (" <> tshow s.unitFsaCount <> " own)"))
     pure ("energuide: " <> tshow (length results) <> " units, " <> tshow (sum [s.auditsGathered | (_, s) <- results]) <> " audits gathered")
 
@@ -360,6 +377,9 @@ readCounts p = do
             pure $ case eitherDecodeStrict' raw of
                 Right (Object o) -> Map.fromList [(Key.toText k, n) | (k, Number v) <- KM.toList o, Just n <- [toBoundedInteger v]]
                 _ -> Map.empty
+
+unitFile :: StepRequest -> Unit -> FilePath -> Text
+unitFile r u f = T.pack (r.out </> "units" </> unitDirName u </> f)
 
 recordRows :: Env -> UTCTime -> Text -> Text -> Text -> [OutputRow] -> Step ()
 recordRows env started cmd src rel rows = case env.pool of

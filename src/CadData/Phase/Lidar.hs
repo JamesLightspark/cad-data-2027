@@ -35,6 +35,7 @@ import CadData.Source.Nar.Row (csvLine, csvRecords, field, headerIndex, parseDou
 import Control.Exception (IOException, try)
 import Data.Aeson (Value, encode, object, (.=))
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Builder (hPutBuilder)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
@@ -132,10 +133,11 @@ readBlocks path = do
     if not exists
         then pure (Right [])
         else do
-            r <- try (BL.readFile path)
+            -- Read strictly: the same file is rewritten right after.
+            r <- try (BS.readFile path)
             pure $ case r of
                 Left (e :: IOException) -> Left (T.pack (show e))
-                Right body -> case csvRecords body of
+                Right body -> case csvRecords (BL.fromStrict body) of
                     [] -> Right []
                     hdr : rows ->
                         let h = headerIndex hdr

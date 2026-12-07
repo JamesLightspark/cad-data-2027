@@ -1,5 +1,6 @@
 module CadData.Phase.PhasesSpec (spec) where
 
+import CadData.Commands (Env (..), StepKind (..), StepRequest (..), runStep, stepRequest)
 import CadData.Geo.Lambert (GeoPoint (..), LambertPoint (..), fromStatCanLambert)
 import CadData.Phase.Address (LocationSummary (..), locationStats)
 import CadData.Phase.Audit (AuditStats (..), GatherPlan (..), fsaOf, planGather, runGather)
@@ -11,6 +12,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.Text qualified as T
 import Hedgehog (assert, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -97,6 +99,17 @@ spec = describe "Modelling phases 2-7" $ do
             assert (not (null plan.newBlocks))
             assert (all ((<= 500) . blockAreaKm2) plan.newBlocks)
             assert (all (\p -> coveringBlock plan.newBlocks p /= Nothing) pts)
+        it "reruns on the same tracking file without new blocks (regression: file reopened while read lazily)" $
+            withSystemTempDirectory "p45" $ \dir -> do
+                let ud = dir </> "units" </> "R002_Toronto"
+                createDirectoryIfMissing True ud
+                BL.writeFile (ud </> "addresses_nar.csv") (addressFile [("a" <> show i, "l" <> show i, x0 + 37 * fromIntegral (i `mod` 40), y0 + 53 * fromIntegral (i `div` 40), "M5V") | i <- [0 :: Int .. 1199]])
+                let env = Env{registryPath = "config/units.csv", cacheDir = dir </> "cache", pool = Nothing, logLine = const (pure ())}
+                    req = (stepRequest StepLidarBlocks dir){units = Just ["R002"]}
+                first <- runStep env req
+                second <- runStep env req
+                fmap (T.takeWhile (/= '(')) first `shouldBe` Right "lidar-blocks: 1 new blocks "
+                fmap (T.takeWhile (/= '(')) second `shouldBe` Right "lidar-blocks: 0 new blocks "
         it "requests nothing at or under the threshold, and skips covered points" $ do
             let pts = [(45 + fromIntegral i * 1e-4, -75) | i <- [1 :: Int .. 1000]]
             (generateBlocks "R" 1000 18 2 [] pts).newBlocks `shouldBe` []
