@@ -20,6 +20,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
+import GHC.IO.Encoding (setFileSystemEncoding, setForeignEncoding)
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
@@ -115,6 +116,9 @@ data Command
 main :: IO ()
 main = do
     -- Unit names include accents (Québec, Lévis): never depend on the locale.
+    -- File names (Montréal, Québec City) and console output are UTF-8 whatever the locale.
+    setFileSystemEncoding utf8
+    setForeignEncoding utf8
     mapM_ (`hSetEncoding` utf8) [stdout, stderr]
     (g, cmd) <- execParser (info (((,) <$> globalOpts <*> commands) <**> helper) (fullDesc <> progDesc "HomeIQ Canada-wide data gathering"))
     envDb <- lookupEnv "CAD_DATABASE_URL"

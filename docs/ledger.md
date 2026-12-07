@@ -7,13 +7,21 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | Tranche | State | Built and tested |
 | --- | --- | --- |
 | 0. Scaffold | Done | GHC 9.4 compatibility build only (see 3 Dec); GHC 9.12 build pending |
-| Priority: NAR address loader | Built; real-data exit test pending | GHC 9.4 build, 37 tests, synthetic Ontario-scale parity with the prototype |
+| Priority: NAR address loader | Done: real-data exit test passed 7 Dec (15 units, 6.9M addresses) | GHC 9.4 build, 37 tests, synthetic Ontario-scale parity with the prototype |
 | 1. Pure core | Mostly done (registry, NAR rows, bbox) | As above |
 | 2. Persistence | Done | GHC 9.4 build; integration tests against PostgreSQL 16 |
 | 3. Network sources | Done except EnerGuide | GHC 9.4 build; mock-server tests; real hosts blocked from the sandbox |
 | 4. Footprints (GDAL FFI) | Done (ODB to files; PostGIS load deferred) | GDAL 3.8 FFI tests; Microsoft parity with the prototype |
 | 5. Jobs, server, CLI | Done | GHC 9.4 build; queue and API tests against PostgreSQL; live smoke test |
 | 6. Status client | Done | Vite build + tsc strict; headless Chrome screenshots, no console errors |
+
+## 2026-12-07: real-data exit test PASSES; GitLab model code found
+
+- **Exit test on real data: PASS.** NAR release 2026-06 (`NAR_202606.zip`, 1.67 GB, SHA-256 c87df8d3…) copied from James's Mac with the prototype's outputs for the 15 largest client units. `cad-cli nar`: 173 s, 1.1 GB maximum residency. `nar-compare`: all 15 units identical to the prototype, 6,908,526 addresses, 0 ids only on one side, 0 coordinate mismatches.
+- Fixed: under a POSIX locale the loader could not create `R030_Montréal` / `R037_Québec City` ("cannot encode character"). `main` now sets the file-system and foreign encodings to UTF-8, not just stdout/stderr.
+- Real data, phases 2 and 4–5 (no network needed): `locations` 240 s, 2.3 GB, 3,741,340 locations; `lidar-blocks` 63 s, 143 blocks, every location covered. `match` waits for footprints (ODB and Microsoft downloads are blocked from both the sandbox and the Mac workspace; the prototype's Microsoft files are on the Mac).
+- GitLab (gitlab.com, group `lightspark`, 31 projects) reached through James's browser session. Phases 8–11 are in `compute-aws` (archetype clustering, cluster assignment, fuel dictionary, scores) and the Haskell `lightspark-platform` (XGBoost, H3). Decision (James, 7 Dec): phases 8–11 go into `lightspark-platform`, which reads cad-data's per-unit outputs; no model code in this public repository.
+- Retiring the Python is now unblocked (exit test passed); still needs James's confirmation.
 
 ## 2026-12-06/07 (overnight): data-side steps of the 37-step process
 
