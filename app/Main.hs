@@ -64,6 +64,8 @@ data StepOpts = StepOpts
     , unitIds :: Maybe Text
     , provs :: Maybe Text
     , zipFile :: Maybe FilePath
+    , minAuditsOpt :: Maybe Int
+    , maxDistOpt :: Maybe Double
     }
 
 data CompareOpts = CompareOpts
@@ -140,19 +142,29 @@ globalOpts =
         <*> strOption (long "registry" <> metavar "CSV" <> value "config/units.csv" <> help "Registry units (default config/units.csv)")
         <*> strOption (long "cache" <> metavar "DIR" <> value "data/cache" <> help "Download cache (default data/cache)")
 
+-- | Steps that also record their run in the database (the others write stats files under --out).
+recorded :: StepKind -> String
+recorded k
+    | k `elem` [StepNar, StepOdb, StepFootprints, StepLidar] = "; recorded in the database when one is given"
+    | otherwise = ""
+
 steps :: [(String, StepKind, String)]
 steps =
-    [ ("nar", StepNar, "Addresses per registry unit from the NAR (newest release downloaded unless --zip)")
+    [ ("nar", StepNar, "Phase 1: addresses per registry unit from the NAR (newest release downloaded unless --zip)")
+    , ("locations", StepLocations, "Phase 2 (Address_ProcessLocations): distances to the nearest 5 address locations")
     , ("odb", StepOdb, "ODB v3 building footprints per unit, by CSD (preferred source; needs GDAL)")
     , ("footprints", StepFootprints, "Microsoft building footprints per unit (fallback), clipped to the NAR boxes in --out")
+    , ("match", StepMatch, "Phase 3 (Building_CompareLocations, Building_MatchAddressToBuild): addresses to footprints")
+    , ("lidar-blocks", StepLidarBlocks, "Phases 4-5 (Lidar_GenerateSatBlocks, LiDAR_MatchingBlocks): request blocks <= 500 km2 and address coverage")
     , ("lidar", StepLidar, "HRDEM LiDAR tile index per unit from the STAC API, using the NAR boxes in --out")
+    , ("energuide", StepEnerguide, "Phase 7 (Audit_GatherFSA): EnerGuide open-data training audits by FSA, widened to --min-audits")
     , ("manifest", StepManifest, "manifest.csv: per-unit counts from every step, for the registry sheet")
     ]
 
 commands :: Parser Command
 commands =
     hsubparser
-        ( foldMap (\(n, k, d) -> command n (info (Step k <$> stepOpts) (progDesc (d <> "; recorded in the database when one is given")))) steps
+        ( foldMap (\(n, k, d) -> command n (info (Step k <$> stepOpts) (progDesc (d <> recorded k)))) steps
             <> command "nar-compare" (info (NarCompare <$> compareOpts) (progDesc "Exit test: compare two NAR output folders unit by unit"))
             <> command "db" (info (hsubparser (command "setup" (info (pure DbSetup) (progDesc "Create schema cad, migrate owned tables, create SQL functions")))) (progDesc "Database"))
             <> command
@@ -194,6 +206,8 @@ stepOpts =
         <*> optional (strOption (long "units" <> metavar "R001,R002" <> help "Registry IDs (default: all)"))
         <*> optional (strOption (long "prov" <> metavar "ON,QC" <> help "Provinces (default: those of the selected units)"))
         <*> optional (strOption (long "zip" <> metavar "PATH" <> help "nar only: local NAR release zip instead of downloading"))
+        <*> optional (option auto (long "min-audits" <> metavar "N" <> help "energuide only: widen the FSA search to N evaluations (default 2500)"))
+        <*> optional (option auto (long "max-distance" <> metavar "M" <> help "match only: farthest footprint in metres (default 30)"))
 
 compareOpts :: Parser CompareOpts
 compareOpts =
@@ -213,7 +227,7 @@ serveOpts =
         <*> optional (strOption (long "out" <> metavar "DIR" <> help "Output folder for the manifest (settings: out)"))
 
 toRequest :: StepKind -> StepOpts -> StepRequest
-toRequest k o = (stepRequest k o.out){units = splitIds <$> o.unitIds, provinces = splitIds <$> o.provs, zipFile = o.zipFile}
+toRequest k o = (stepRequest k o.out){units = splitIds <$> o.unitIds, provinces = splitIds <$> o.provs, zipFile = o.zipFile, minAudits = o.minAuditsOpt, maxDistanceM = o.maxDistOpt}
 
 envFor :: Global -> Maybe ConnectionPool -> Env
 envFor g p = Env{registryPath = g.registry, cacheDir = g.cache, pool = p, logLine = logMsg}

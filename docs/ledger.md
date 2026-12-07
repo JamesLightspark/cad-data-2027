@@ -15,6 +15,30 @@ One entry per working session, newest first. Tracks [implementation-plan.md](imp
 | 5. Jobs, server, CLI | Done | GHC 9.4 build; queue and API tests against PostgreSQL; live smoke test |
 | 6. Status client | Done | Vite build + tsc strict; headless Chrome screenshots, no console errors |
 
+## 2026-12-06/07 (overnight): data-side steps of the 37-step process
+
+Source: Lindsay's "Full Process Data Modelling of a Home" (Drive), 11 phases, 37 steps. Phases 8 to 11 (machine learning, archetypes, scoring) need the HomeIQ model code, which is still in GitLab. GitLab is not reachable from this sandbox (403); the public `engage3` and `engage3.0` repositories on GitHub are empty (the import failed on 26 Nov); `engage2` and `beta-lightspark-platform` were not opened in this session. The data-side steps are built from the document instead:
+
+| Phase | Step(s) | Command | Output per unit |
+|---|---|---|---|
+| 1 | Data Gather: address, buildings | `nar`, `odb`, `footprints` (earlier) | `addresses_nar.csv`, `footprints_*.geojsonl` |
+| 2 | Address_ProcessLocations | `locations` | `address_location_stats.csv` (nearest 5 locations: min, max, median, mean, SD) |
+| 3 | Building_CompareLocations, Building_MatchAddressToBuild | `match [--max-distance 30]` | `matched_addresses.csv` (inside flag, nearest two footprints within 200 m with distances, area, addresses per building, MATCH inside/near/none) |
+| 4-5 | Lidar_GenerateSatBlocks, LiDAR_MatchingBlocks | `lidar-blocks` | `<out>/lidar_blocks.csv` tracking file, `address_lidar_blocks.csv`, `lidar_blocks.geojson` |
+| 7 | Audit_GatherFSA | `energuide [--min-audits 2500]` | `training_audits_fsa.csv` (all open-data columns plus GATHER_LEVEL, SOURCE_YEAR) |
+
+Design notes:
+- Distances are in StatCan Lambert (EPSG:3347) metres rather than UTM: conformal, one projection for all units, so it agrees with UTM well within a metre at city scale.
+- `CadData.Geo.Grid`: a uniform grid with an exact k-nearest search (a Hedgehog test checks it against brute force). `CadData.Geo.Polygon`: area net of holes, even-odd containment, distance to edges.
+- LiDAR blocks: 18 km tiles plus a 2 km overlap per side (at most 484 km², under the 500 km² portal limit, tested by property), shrunk to each tile's addresses, generated only when more than 1,000 addresses are uncovered (as the process document says). Longitude spans are sized at the southern edge so blocks stay within the budget. The status and request-ID columns are for whoever submits the requests (manual until the portal's API is confirmed).
+- EnerGuide: the open data is FSA level. Unit FSAs come from NAR `MAIL_POSTAL_CODE`, widening to FSAs sharing two characters, then one, until the minimum; the process document's lat/lon bounding-box search needs address-level audits, which the open data does not have. The yearly CSVs are downloaded through the cache (or read from `<out>/raw/energuide_<year>.csv`).
+- Per-unit statistics merge into `address_stats.json`, `match_stats.json`, `lidar_block_stats.json`, `energuide_stats.json` (`CadData.Stats`). One failed unit is logged and skipped.
+- All new steps are `StepKind`s, so they run from the CLI, as jobs and through `POST /api/jobs`.
+
+Checked: 71 tests pass, including PostgreSQL. Synthetic Ontario-scale run (Toronto and Ottawa, 466,668 addresses and 242,241 Microsoft footprints each): `locations` 28 s (406 MB), `match` 32 s (1.5 GB maximum residency: worth reducing before the largest units), `lidar-blocks` 6 s (35 blocks, every location covered).
+
+Not verified: real data (Mac not connected; StatCan, NRCan and open.canada.ca blocked from the sandbox); the EnerGuide column names `CLIENTPCODE` and `EVALTYPE` were read from the real 2026 file on 4 Dec.
+
 ## 2026-12-03 (later): tranche 6, status page
 
 Done:

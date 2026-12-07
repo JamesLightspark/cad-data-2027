@@ -67,6 +67,7 @@ library:
   - text
   - time
   - transformers
+  - vector
   - yesod-core
   - zlib
 
@@ -123,6 +124,7 @@ tests:
     - temporary
     - text
     - time
+    - vector
     - wai
     - warp
     - yesod-core

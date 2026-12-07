@@ -19,6 +19,10 @@ import CadData.Db.Nar (recordNarRun)
 import CadData.Db.Outputs (OutputRow (..), recordOutputs)
 import CadData.Http (CachedFile (..), Http, download, newHttp)
 import CadData.Manifest (writeManifest)
+import CadData.Phase.Address (LocationSummary (..), locationStats)
+import CadData.Phase.Audit (AuditStats (..), energuideFiles, energuideResourceUrl, runGather)
+import CadData.Phase.Building (MatchConfig (..), MatchStats (..), matchUnit)
+import CadData.Phase.Lidar (BlockPlan (..), generateBlocks, matchBlocks, readBlocks, unitLatLon, writeBlocks)
 import CadData.Registry.Parse (readRegistryFile, selectUnits, unitDirName)
 import CadData.Registry.Types (RegistryId (..), Unit (..))
 import CadData.Source.Lidar (readNarBoxes, searchTiles, stacSearchUrl, writeLidarIndex)
@@ -27,11 +31,13 @@ import CadData.Source.Nar.Ingest (NarConfig (..), runNar)
 import CadData.Source.Nar.Release (FetchedRelease (..), candidateReleases, fetchLatestNar, narBaseUrl)
 import CadData.Source.Nar.Types (NarSummary (..), UnitStats (..))
 import CadData.Source.Odb (OdbConfig (..), odbBaseUrl, odbFiles, runOdb)
-import Control.Monad (forM, unless, when)
+import CadData.Stats (mergeUnitStats)
+import Control.Monad (foldM, forM, forM_, unless, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE, withExceptT)
-import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, withText, (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (..), ToJSON (..), Value, object, withObject, withText, (.:), (.:?), (.=))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, getCurrentTime, utctDay)
@@ -47,12 +53,25 @@ data Env = Env
     , logLine :: !(Text -> IO ())
     }
 
-data StepKind = StepNar | StepOdb | StepFootprints | StepLidar | StepManifest
+data StepKind
+    = StepNar
+    | StepLocations
+    | StepOdb
+    | StepFootprints
+    | StepMatch
+    | StepLidarBlocks
+    | StepLidar
+    | StepEnerguide
+    | StepManifest
     deriving stock (Bounded, Enum, Eq, Show)
 
 kindName :: StepKind -> Text
 kindName k = case k of
     StepNar -> "nar"
+    StepLocations -> "locations"
+    StepMatch -> "match"
+    StepLidarBlocks -> "lidar-blocks"
+    StepEnerguide -> "energuide"
     StepOdb -> "odb"
     StepFootprints -> "footprints"
     StepLidar -> "lidar"
@@ -73,14 +92,18 @@ data StepRequest = StepRequest
     , provinces :: !(Maybe [Text])
     , zipFile :: !(Maybe FilePath)
     -- ^ NAR only: a local release zip instead of downloading.
+    , minAudits :: !(Maybe Int)
+    -- ^ energuide only: widen the FSA search until this many evaluations (default 2,500).
+    , maxDistanceM :: !(Maybe Double)
+    -- ^ match only: farthest footprint, metres (default 30).
     }
     deriving stock (Eq, Show)
 
 stepRequest :: StepKind -> FilePath -> StepRequest
-stepRequest k o = StepRequest{step = k, out = o, units = Nothing, provinces = Nothing, zipFile = Nothing}
+stepRequest k o = StepRequest{step = k, out = o, units = Nothing, provinces = Nothing, zipFile = Nothing, minAudits = Nothing, maxDistanceM = Nothing}
 
 instance ToJSON StepRequest where
-    toJSON r = object ["step" .= r.step, "out" .= r.out, "units" .= r.units, "provinces" .= r.provinces, "zip" .= r.zipFile]
+    toJSON r = object ["step" .= r.step, "out" .= r.out, "units" .= r.units, "provinces" .= r.provinces, "zip" .= r.zipFile, "min_audits" .= r.minAudits, "max_distance_m" .= r.maxDistanceM]
 
 instance FromJSON StepRequest where
     parseJSON = withObject "StepRequest" $ \o ->
@@ -90,6 +113,8 @@ instance FromJSON StepRequest where
             <*> o .:? "units"
             <*> o .:? "provinces"
             <*> o .:? "zip"
+            <*> o .:? "min_audits"
+            <*> o .:? "max_distance_m"
 
 type Step = ExceptT Text IO
 
@@ -100,6 +125,10 @@ runStep env r = runExceptT $ case r.step of
     StepOdb -> odbStep env r
     StepFootprints -> footprintsStep env r
     StepLidar -> lidarStep env r
+    StepLocations -> locationsStep env r
+    StepMatch -> matchStep env r
+    StepLidarBlocks -> lidarBlocksStep env r
+    StepEnerguide -> energuideStep env r
     StepManifest -> do
         us <- loadUnits env Nothing
         p <- liftIO (writeManifest r.out us)
@@ -198,6 +227,93 @@ lidarStep env r = do
         first : _ -> throwE ("lidar: " <> tshow (length failures) <> " of " <> tshow (length targets) <> " units failed; first: " <> first)
         [] -> pure ()
     pure ("lidar: " <> tshow (length done) <> " units indexed, " <> tshow (length [() | (_, 0) <- done]) <> " without coverage")
+
+-- Steps on each unit's NAR output: one failed unit is logged and skipped, never stops the others.
+perUnit :: Env -> StepRequest -> Text -> (Unit -> IO (Either Text a)) -> (Unit -> a -> (Text, Value)) -> Step [(Unit, a)]
+perUnit env r statsFile act toStat = do
+    us <- loadUnits env r.units
+    results <- forM us $ \u -> do
+        res <- liftIO (act u)
+        case res of
+            Left e -> liftIO (env.logLine (stepLabel <> ": " <> e)) >> pure Nothing
+            Right a -> pure (Just (u, a))
+    let done = [x | Just x <- results]
+    liftIO (mergeUnitStats r.out (T.unpack statsFile) [toStat u a | (u, a) <- done])
+    pure done
+  where
+    stepLabel = kindName r.step
+
+locationsStep :: Env -> StepRequest -> Step Text
+locationsStep env r = do
+    done <- perUnit env r "address_stats.json" (locationStats r.out) $ \u s ->
+        (u.registryId.text, object ["locations" .= s.locations, "median_spacing_m" .= s.medianSpacing, "isolated" .= s.isolated])
+    pure ("locations: " <> tshow (length done) <> " units, " <> tshow (sum [s.locations | (_, s) <- done]) <> " locations")
+
+matchStep :: Env -> StepRequest -> Step Text
+matchStep env r = do
+    let cfg = MatchConfig{outDir = r.out, maxDistance = fromMaybe 30 r.maxDistanceM}
+    done <- perUnit env r "match_stats.json" (matchUnit cfg) $ \u s ->
+        ( u.registryId.text
+        , object
+            [ "addresses" .= s.addresses
+            , "inside" .= s.inside
+            , "near" .= s.near
+            , "unmatched" .= s.unmatched
+            , "no_coords" .= s.noCoords
+            , "buildings_matched" .= s.buildingsMatched
+            , "footprints" .= s.footprints
+            , "footprint_source" .= s.footprintSource
+            ]
+        )
+    forM_ done $ \(u, s) -> liftIO (env.logLine ("match " <> u.registryId.text <> " " <> u.name <> ": " <> tshow s.inside <> " inside, " <> tshow s.near <> " near, " <> tshow s.unmatched <> " unmatched of " <> tshow s.addresses <> " (" <> s.footprintSource <> ")"))
+    pure ("match: " <> tshow (length done) <> " units, " <> tshow (sum [s.inside + s.near | (_, s) <- done]) <> " of " <> tshow (sum [s.addresses | (_, s) <- done]) <> " addresses matched")
+
+lidarBlocksStep :: Env -> StepRequest -> Step Text
+lidarBlocksStep env r = do
+    us <- loadUnits env r.units
+    let tracking = r.out </> "lidar_blocks.csv"
+    existing <- withExceptT ("lidar-blocks: " <>) . ExceptT $ readBlocks tracking
+    final <-
+        foldM
+            ( \bs u -> do
+                pts <- liftIO (unitLatLon r.out u)
+                case pts of
+                    Left e -> liftIO (env.logLine ("lidar-blocks: " <> e)) >> pure bs
+                    Right ps -> do
+                        let plan = generateBlocks u.registryId.text 1000 18 2 bs ps
+                        liftIO (env.logLine ("lidar-blocks " <> u.registryId.text <> " " <> u.name <> ": " <> tshow plan.uncoveredBefore <> " uncovered, " <> tshow (length plan.newBlocks) <> " new blocks"))
+                        pure (bs <> plan.newBlocks)
+            )
+            existing
+            us
+    liftIO (createDirectoryIfMissing True r.out >> writeBlocks tracking final)
+    done <- perUnit env r "lidar_block_stats.json" (matchBlocks r.out final) $ \u (n, c) ->
+        (u.registryId.text, object ["locations" .= n, "covered" .= c])
+    pure ("lidar-blocks: " <> tshow (length final - length existing) <> " new blocks (" <> tshow (length final) <> " in " <> T.pack tracking <> "), " <> tshow (sum [c | (_, (_, c)) <- done]) <> " of " <> tshow (sum [n | (_, (n, _)) <- done]) <> " locations covered")
+
+energuideStep :: Env -> StepRequest -> Step Text
+energuideStep env r = do
+    us <- loadUnits env r.units
+    http <- liftIO (newHttp env.cacheDir)
+    files <- forM energuideFiles $ \(y, p) -> (,) y <$> localOrDownload env http (r.out </> "raw" </> ("energuide_" <> show y <> ".csv")) (energuideResourceUrl p)
+    results <- withExceptT ("energuide: " <>) . ExceptT $ runGather env.logLine r.out (fromMaybe 2500 r.minAudits) files us
+    liftIO $
+        mergeUnitStats
+            r.out
+            "energuide_stats.json"
+            [ ( u.registryId.text
+              , object
+                    [ "audits" .= s.auditsGathered
+                    , "unit_fsas" .= s.unitFsaCount
+                    , "selected_fsas" .= s.selectedFsas
+                    , "by_level" .= Map.mapKeys tshow s.byLevel
+                    , "by_eval_type" .= s.byEvalType
+                    ]
+              )
+            | (u, s) <- results
+            ]
+    forM_ results $ \(u, s) -> liftIO (env.logLine ("energuide " <> u.registryId.text <> " " <> u.name <> ": " <> tshow s.auditsGathered <> " audits from " <> tshow s.selectedFsas <> " FSAs (" <> tshow s.unitFsaCount <> " own)"))
+    pure ("energuide: " <> tshow (length results) <> " units, " <> tshow (sum [s.auditsGathered | (_, s) <- results]) <> " audits gathered")
 
 recordRows :: Env -> UTCTime -> Text -> Text -> Text -> [OutputRow] -> Step ()
 recordRows env started cmd src rel rows = case env.pool of
