@@ -38,6 +38,7 @@ import Options.Applicative
     , hsubparser
     , info
     , long
+    , many
     , metavar
     , option
     , optional
@@ -66,6 +67,7 @@ data StepOpts = StepOpts
     , zipFile :: Maybe FilePath
     , minAuditsOpt :: Maybe Int
     , maxDistOpt :: Maybe Double
+    , extractOpts :: [FilePath]
     }
 
 data CompareOpts = CompareOpts
@@ -159,6 +161,7 @@ steps =
     , ("lidar", StepLidar, "HRDEM LiDAR tile index per unit from the STAC API, using the NAR boxes in --out")
     , ("energuide", StepEnerguide, "Phase 7 (Audit_GatherFSA): EnerGuide open-data training audits by FSA, widened to --min-audits")
     , ("manifest", StepManifest, "manifest.csv: per-unit counts from every step, for the registry sheet")
+    , ("audit-match", StepAuditMatch, "Phase 7 (Audit_GatherMatch): address-level EnerGuide audits (held extract, --extract) matched to NAR addresses")
     , ("pipeline", StepPipeline, "Every data step in order: nar, locations, odb, footprints (where ODB is empty), match, lidar-blocks, lidar, energuide, manifest")
     ]
 
@@ -209,6 +212,7 @@ stepOpts =
         <*> optional (strOption (long "zip" <> metavar "PATH" <> help "nar only: local NAR release zip instead of downloading"))
         <*> optional (option auto (long "min-audits" <> metavar "N" <> help "energuide only: widen the FSA search to N evaluations (default 2500)"))
         <*> optional (option auto (long "max-distance" <> metavar "M" <> help "match only: farthest footprint in metres (default 30)"))
+        <*> many (strOption (long "extract" <> metavar "CSV" <> help "audit-match only: address-level EnerGuide CSV, repeatable (default <out>/private/energuide_extract/*.csv)"))
 
 compareOpts :: Parser CompareOpts
 compareOpts =
@@ -228,7 +232,7 @@ serveOpts =
         <*> optional (strOption (long "out" <> metavar "DIR" <> help "Output folder for the manifest (settings: out)"))
 
 toRequest :: StepKind -> StepOpts -> StepRequest
-toRequest k o = (stepRequest k o.out){units = splitIds <$> o.unitIds, provinces = splitIds <$> o.provs, zipFile = o.zipFile, minAudits = o.minAuditsOpt, maxDistanceM = o.maxDistOpt}
+toRequest k o = (stepRequest k o.out){units = splitIds <$> o.unitIds, provinces = splitIds <$> o.provs, zipFile = o.zipFile, minAudits = o.minAuditsOpt, maxDistanceM = o.maxDistOpt, extracts = if null o.extractOpts then Nothing else Just o.extractOpts}
 
 envFor :: Global -> Maybe ConnectionPool -> Env
 envFor g p = Env{registryPath = g.registry, cacheDir = g.cache, pool = p, logLine = logMsg}

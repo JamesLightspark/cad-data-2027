@@ -21,6 +21,7 @@ import CadData.Http (CachedFile (..), Http, download, newHttp)
 import CadData.Manifest (writeManifest)
 import CadData.Phase.Address (LocationSummary (..), locationStats)
 import CadData.Phase.Audit (AuditStats (..), energuideFiles, energuideResourceUrl, runGather)
+import CadData.Phase.AuditMatch (AuditMatchStats (..), matchAudits)
 import CadData.Phase.Building (MatchConfig (..), MatchStats (..), matchUnit)
 import CadData.Phase.Lidar (BlockPlan (..), generateBlocks, matchBlocks, readBlocks, unitLatLon, writeBlocks)
 import CadData.Registry.Parse (readRegistryFile, selectUnits, unitDirName)
@@ -40,6 +41,7 @@ import Data.Aeson (FromJSON (..), ToJSON (..), Value (..), eitherDecodeStrict', 
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
+import Data.List qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Scientific (toBoundedInteger)
@@ -47,8 +49,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, getCurrentTime, utctDay)
 import Database.Persist.Sql (ConnectionPool)
-import System.Directory (createDirectoryIfMissing, createFileLink, doesFileExist, doesPathExist, getFileSize, makeAbsolute, removeFile)
-import System.FilePath (takeDirectory, (</>))
+import System.Directory (createDirectoryIfMissing, createFileLink, doesFileExist, doesPathExist, getFileSize, listDirectory, makeAbsolute, removeFile)
+import System.FilePath (takeDirectory, takeExtension, (</>))
 
 data Env = Env
     { registryPath :: !FilePath
@@ -67,6 +69,7 @@ data StepKind
     | StepLidarBlocks
     | StepLidar
     | StepEnerguide
+    | StepAuditMatch
     | StepManifest
     | StepPipeline
     deriving stock (Bounded, Enum, Eq, Show)
@@ -78,6 +81,7 @@ kindName k = case k of
     StepMatch -> "match"
     StepLidarBlocks -> "lidar-blocks"
     StepEnerguide -> "energuide"
+    StepAuditMatch -> "audit-match"
     StepOdb -> "odb"
     StepFootprints -> "footprints"
     StepLidar -> "lidar"
@@ -103,14 +107,16 @@ data StepRequest = StepRequest
     -- ^ energuide only: widen the FSA search until this many evaluations (default 2,500).
     , maxDistanceM :: !(Maybe Double)
     -- ^ match only: farthest footprint, metres (default 30).
+    , extracts :: !(Maybe [FilePath])
+    -- ^ audit-match only: address-level EnerGuide CSVs (default: every .csv in @<out>/private/energuide_extract@).
     }
     deriving stock (Eq, Show)
 
 stepRequest :: StepKind -> FilePath -> StepRequest
-stepRequest k o = StepRequest{step = k, out = o, units = Nothing, provinces = Nothing, zipFile = Nothing, minAudits = Nothing, maxDistanceM = Nothing}
+stepRequest k o = StepRequest{step = k, out = o, units = Nothing, provinces = Nothing, zipFile = Nothing, minAudits = Nothing, maxDistanceM = Nothing, extracts = Nothing}
 
 instance ToJSON StepRequest where
-    toJSON r = object ["step" .= r.step, "out" .= r.out, "units" .= r.units, "provinces" .= r.provinces, "zip" .= r.zipFile, "min_audits" .= r.minAudits, "max_distance_m" .= r.maxDistanceM]
+    toJSON r = object ["step" .= r.step, "out" .= r.out, "units" .= r.units, "provinces" .= r.provinces, "zip" .= r.zipFile, "min_audits" .= r.minAudits, "max_distance_m" .= r.maxDistanceM, "extracts" .= r.extracts]
 
 instance FromJSON StepRequest where
     parseJSON = withObject "StepRequest" $ \o ->
@@ -122,6 +128,7 @@ instance FromJSON StepRequest where
             <*> o .:? "zip"
             <*> o .:? "min_audits"
             <*> o .:? "max_distance_m"
+            <*> o .:? "extracts"
 
 type Step = ExceptT Text IO
 
@@ -144,6 +151,7 @@ runStep' env r = runExceptT $ case r.step of
     StepMatch -> matchStep env r
     StepLidarBlocks -> lidarBlocksStep env r
     StepEnerguide -> energuideStep env r
+    StepAuditMatch -> auditMatchStep env r
     StepManifest -> do
         us <- loadUnits env Nothing
         p <- liftIO (writeManifest r.out us)
@@ -338,6 +346,31 @@ energuideStep env r = do
     recordRows env finished "energuide" "energuide" "open-data" [OutputRow{unit = u, kind = "training_audits", path = unitFile r u "training_audits_fsa.csv", items = s.auditsGathered} | (u, s) <- results]
     forM_ results $ \(u, s) -> liftIO (env.logLine ("energuide " <> u.registryId.text <> " " <> u.name <> ": " <> tshow s.auditsGathered <> " audits from " <> tshow s.selectedFsas <> " FSAs (" <> tshow s.unitFsaCount <> " own)"))
     pure ("energuide: " <> tshow (length results) <> " units, " <> tshow (sum [s.auditsGathered | (_, s) <- results]) <> " audits gathered")
+
+-- | Phase 7 Audit_GatherMatch: address-level audits matched to NAR addresses.
+auditMatchStep :: Env -> StepRequest -> Step Text
+auditMatchStep env r = do
+    us <- loadUnits env r.units
+    files <- case r.extracts of
+        Just fs -> pure fs
+        Nothing -> do
+            let d = r.out </> "private" </> "energuide_extract"
+            found <- liftIO (try (listDirectory d))
+            case found of
+                Left (e :: IOException) -> throwE ("audit-match: no --extract given and " <> T.pack d <> " unreadable: " <> tshow e)
+                Right names -> pure [d </> n | n <- L.sort names, takeExtension n == ".csv"]
+    results <- withExceptT ("audit-match: " <>) . ExceptT $ matchAudits r.out files us
+    liftIO $
+        mergeUnitStats
+            r.out
+            "audit_match_stats.json"
+            [ (u.registryId.text, object ["audits" .= s.auditsInUnit, "by_level" .= s.byLevel, "matched_locations" .= s.matchedLocations])
+            | (u, s) <- results
+            ]
+    finished <- liftIO getCurrentTime
+    recordRows env finished "audit-match" "energuide" "held-extract" [OutputRow{unit = u, kind = "matched_audits", path = unitFile r u "audits_matched.csv", items = s.matchedLocations} | (u, s) <- results]
+    forM_ results $ \(u, s) -> liftIO (env.logLine ("audit-match " <> u.registryId.text <> " " <> u.name <> ": " <> tshow s.auditsInUnit <> " audits, " <> tshow s.matchedLocations <> " locations matched"))
+    pure ("audit-match: " <> tshow (length files) <> " extract files, " <> tshow (sum [s.auditsInUnit | (_, s) <- results]) <> " audits in " <> tshow (length results) <> " units, " <> tshow (sum [s.matchedLocations | (_, s) <- results]) <> " locations matched")
 
 {- | Every data step for the selected units, in process order. NAR must succeed
 (everything else reads its output); any later step that fails is logged and
