@@ -159,6 +159,7 @@ steps =
     , ("lidar", StepLidar, "HRDEM LiDAR tile index per unit from the STAC API, using the NAR boxes in --out")
     , ("energuide", StepEnerguide, "Phase 7 (Audit_GatherFSA): EnerGuide open-data training audits by FSA, widened to --min-audits")
     , ("manifest", StepManifest, "manifest.csv: per-unit counts from every step, for the registry sheet")
+    , ("pipeline", StepPipeline, "Every data step in order: nar, locations, odb, footprints (where ODB is empty), match, lidar-blocks, lidar, energuide, manifest")
     ]
 
 commands :: Parser Command

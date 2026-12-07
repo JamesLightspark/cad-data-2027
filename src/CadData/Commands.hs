@@ -35,9 +35,13 @@ import CadData.Stats (mergeUnitStats)
 import Control.Monad (foldM, forM, forM_, unless, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE, withExceptT)
-import Data.Aeson (FromJSON (..), ToJSON (..), Value, object, withObject, withText, (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (..), ToJSON (..), Value (..), eitherDecodeStrict', object, withObject, withText, (.:), (.:?), (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KM
+import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Scientific (toBoundedInteger)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, getCurrentTime, utctDay)
@@ -63,6 +67,7 @@ data StepKind
     | StepLidar
     | StepEnerguide
     | StepManifest
+    | StepPipeline
     deriving stock (Bounded, Enum, Eq, Show)
 
 kindName :: StepKind -> Text
@@ -76,6 +81,7 @@ kindName k = case k of
     StepFootprints -> "footprints"
     StepLidar -> "lidar"
     StepManifest -> "manifest"
+    StepPipeline -> "pipeline"
 
 instance ToJSON StepKind where
     toJSON = toJSON . kindName
@@ -133,6 +139,7 @@ runStep env r = runExceptT $ case r.step of
         us <- loadUnits env Nothing
         p <- liftIO (writeManifest r.out us)
         pure ("wrote " <> T.pack p)
+    StepPipeline -> pipelineStep env r
 
 loadUnits :: Env -> Maybe [Text] -> Step [Unit]
 loadUnits env ids = do
@@ -314,6 +321,45 @@ energuideStep env r = do
             ]
     forM_ results $ \(u, s) -> liftIO (env.logLine ("energuide " <> u.registryId.text <> " " <> u.name <> ": " <> tshow s.auditsGathered <> " audits from " <> tshow s.selectedFsas <> " FSAs (" <> tshow s.unitFsaCount <> " own)"))
     pure ("energuide: " <> tshow (length results) <> " units, " <> tshow (sum [s.auditsGathered | (_, s) <- results]) <> " audits gathered")
+
+{- | Every data step for the selected units, in process order. NAR must succeed
+(everything else reads its output); any later step that fails is logged and
+the pipeline continues. Microsoft footprints run only for units where ODB found
+no buildings.
+-}
+pipelineStep :: Env -> StepRequest -> Step Text
+pipelineStep env r = do
+    nar <- ExceptT (runStep env r{step = StepNar})
+    results <- forM [StepLocations, StepOdb, StepFootprints, StepMatch, StepLidarBlocks, StepLidar, StepEnerguide] $ \k -> do
+        req <-
+            if k /= StepFootprints
+                then pure (Just r{step = k})
+                else do
+                    -- Fallback only where ODB came up empty.
+                    odbCounts <- liftIO (readCounts (r.out </> "odb_stats.json"))
+                    us <- loadUnits env r.units
+                    let need = [u.registryId.text | u <- us, Map.findWithDefault 0 u.registryId.text odbCounts == 0]
+                    pure (if null need then Nothing else Just r{step = k, units = Just need})
+        case req of
+            Nothing -> pure (kindName k <> ": not needed")
+            Just q -> do
+                liftIO (env.logLine ("pipeline: " <> kindName k))
+                res <- liftIO (runStep env q)
+                pure (either (\e -> kindName k <> " FAILED: " <> e) id res)
+    manifest <- liftIO (runStep env r{step = StepManifest, units = Nothing})
+    pure (T.intercalate "; " ([nar] <> results <> [either ("manifest FAILED: " <>) id manifest]))
+
+-- | Unit counts from a stats file whose values are numbers (odb_stats.json).
+readCounts :: FilePath -> IO (Map.Map Text Int)
+readCounts p = do
+    exists <- doesFileExist p
+    if not exists
+        then pure Map.empty
+        else do
+            raw <- BS.readFile p
+            pure $ case eitherDecodeStrict' raw of
+                Right (Object o) -> Map.fromList [(Key.toText k, n) | (k, Number v) <- KM.toList o, Just n <- [toBoundedInteger v]]
+                _ -> Map.empty
 
 recordRows :: Env -> UTCTime -> Text -> Text -> Text -> [OutputRow] -> Step ()
 recordRows env started cmd src rel rows = case env.pool of

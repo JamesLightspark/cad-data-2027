@@ -23,6 +23,11 @@ scripts/gocompat.sh   # fallback build on Ubuntu's GHC 9.4 (no Stackage needed)
 ## Usage
 
 ```sh
+# Everything for a set of units, in process order (phases 1-7), continuing past failed steps
+stack exec -- cad-cli pipeline --out data/cad2027 --units R001,R002,R003 [--zip raw/NAR_202606.zip]
+
+# Or step by step:
+
 # Addresses per unit: newest NAR release downloaded and cached (or --zip a local one);
 # per-province runs merge into nar_stats.json
 stack exec -- cad-cli nar --out data/cad2027 --units R001,R002 [--prov AB,ON] [--zip raw/NAR_202606.zip]

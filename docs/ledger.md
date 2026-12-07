@@ -39,6 +39,10 @@ Checked: 71 tests pass, including PostgreSQL. Synthetic Ontario-scale run (Toron
 
 Not verified: real data (Mac not connected; StatCan, NRCan and open.canada.ca blocked from the sandbox); the EnerGuide column names `CLIENTPCODE` and `EVALTYPE` were read from the real 2026 file on 4 Dec.
 
+Later the same night:
+- `cad-cli pipeline --out DIR --units ... [--zip NAR.zip]`: every data step in order (nar, locations, odb, footprints only where ODB found nothing, match, lidar-blocks, lidar, energuide, manifest). NAR must succeed; any later failure is logged and the pipeline continues; the summary lists each step's result. Synthetic run for Toronto and Ottawa: 2 min 36 s, ODB and the HRDEM STAC search failed on the sandbox's network block as expected, everything else completed.
+- `manifest.csv` gains eight columns after the prototype's eleven: ODB footprints, median address spacing, addresses matched and %, locations in LiDAR blocks and %, EnerGuide training audits, and "Data complete (P1-P7)" (addresses, matches, LiDAR coverage and audits all present).
+
 ## 2026-12-03 (later): tranche 6, status page
 
 Done:
